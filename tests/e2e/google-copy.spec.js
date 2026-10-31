@@ -135,13 +135,7 @@ test("hover + Cmd+C writes one 320×180 PNG and preserves input copy", async ({ 
     expect(consoleErrors).toEqual([]);
 });
 
-test("Recent Copies keeps normal clipboard behavior and exposes a magnetic, clickable cursor badge", async ({ page }) => {
-    await page.route("https://stack.example.test/", route => route.fulfill({
-        status: 200,
-        contentType: "text/html",
-        body: `<!doctype html><img id="image" src="https://images.example.test/source.jpg" style="width:320px;height:180px">`,
-    }));
-    await page.goto("https://stack.example.test/");
+const stackBoot = async page => {
     await page.addScriptTag({ path: modulePath });
     await page.evaluate(async () => {
         const canvas = document.createElement("canvas");
@@ -149,98 +143,76 @@ test("Recent Copies keeps normal clipboard behavior and exposes a magnetic, clic
         canvas.height = 180;
         canvas.getContext("2d").fillRect(0, 0, 320, 180);
         const png = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
-        const image = document.getElementById("image");
-        window.__stackRequests = 0;
+        window.__bridgeWrites = [];
+        window.__stackSource = window.__stackSource || "https://images.example.test/original-0.png";
         window.__stackController = window.KoppyGoogleCopy.createController({
-            document,
-            window,
-            location,
-            navigator,
-            ClipboardItem,
-            resolvePic: () => ({ src: window.__stackSource || "https://images.example.test/original-a.png", type: "rule" }),
-            requestImage: () => {
-                window.__stackRequests += 1;
-                return { promise: Promise.resolve({ blob: png }), abort() {} };
-            },
+            document, window, location, navigator, ClipboardItem,
+            resolvePic: () => ({ src: window.__stackSource, type: "rule" }),
+            requestImage: () => ({ promise: Promise.resolve({ blob: png }), abort() {} }),
             normalizeImage: async blob => ({ blob, width: 320, height: 180 }),
-            onRecentCopiesAccepted: () => ({ count: 2 }),
+            // Fixture bridge stub: records what a real bridge would receive.
+            onRecentCopiesAccepted: items => { window.__bridgeWrites.push(items.map(item => item.blob.type)); return { count: items.length }; },
         });
         window.__stackController.start();
     });
-    await page.hover("#image");
-    await page.keyboard.press("Meta+C");
-    await expect.poll(() => page.evaluate(() => window.__stackRequests)).toBe(1);
-    await expect.poll(() => page.evaluate(() => window.__stackController.getStackState().count)).toBe(1);
-    await page.evaluate(() => {
-        window.__stackSource = "https://images.example.test/original-b.png";
+};
+const copyNth = async (page, n) => {
+    await page.evaluate(i => {
+        window.__stackSource = "https://images.example.test/original-" + i + ".png";
         window.__stackController.setHoveredImage(document.getElementById("image"), true);
-    });
+    }, n);
     await page.keyboard.press("Meta+C");
-    await expect.poll(() => page.evaluate(() => window.__stackController.getStackState().count)).toBe(2);
-    await page.waitForTimeout(160);
+    await expect.poll(() => page.evaluate(() => window.__stackController.getStackState().count)).toBe(Math.min(n + 1, 10));
+};
+const stackPage = async page => {
+    await page.route("https://stack.example.test/", route => route.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body: `<!doctype html><img id="image" src="https://images.example.test/source.jpg" style="width:320px;height:180px">`,
+    }));
+    await page.goto("https://stack.example.test/");
+    await stackBoot(page);
+    await page.hover("#image");
+};
 
-    const result = await page.evaluate(async () => {
-        const items = await navigator.clipboard.read();
-        const blob = await items[0].getType("image/png");
-        const bitmap = await createImageBitmap(blob);
-        const value = {
-            clipboardItemCount: items.length,
-            clipboardTypes: items[0].types,
-            width: bitmap.width,
-            height: bitmap.height,
-            stack: window.__stackController.getStackState(),
-            feedback: document.querySelector("#koppy-copy-feedback").textContent,
-            stackChip: document.querySelector(".koppy-copy-feedback-stack").textContent,
-            collector: document.querySelector("#koppy-stack-cursor").textContent,
-        };
-        bitmap.close();
-        return value;
-    });
-    expect(result.clipboardItemCount).toBe(1);
-    expect(result.clipboardTypes).toEqual(["image/png"]);
-    expect([result.width, result.height]).toEqual([320, 180]);
-    expect(result.stack.count).toBe(2);
-    expect(result.stack.ready).toBe(true);
-    expect(result.stack.accepted).toBe(false);
-    expect(result.feedback).toContain("Kopyalandı · 320×180");
-    expect(result.collector).toBe("▣ 2");
-    for (let x = 240; x <= 500; x += 20) await page.mouse.move(x, 120 + Math.round(x * .35));
-    await page.waitForTimeout(180);
-    const following = await page.evaluate(() => {
-        const collector = document.querySelector("#koppy-stack-cursor");
-        return {
-            left: collector.style.left,
-            top: collector.style.top,
-            display: collector.style.display,
-            pointerEvents: collector.style.pointerEvents,
-        };
-    });
-    expect(following.display).toBe("block");
-    const badge = await page.locator("#koppy-stack-cursor").boundingBox();
-    await page.mouse.move(Math.round(badge.x - 86), Math.round(badge.y + badge.height / 2));
-    await page.waitForTimeout(130);
-    await expect.poll(() => page.evaluate(() => document.querySelector("#koppy-stack-cursor").style.pointerEvents)).toBe("none");
-    const waitingPoint = await page.evaluate(() => {
-        const badge = document.querySelector("#koppy-stack-cursor");
-        return { x: Number.parseInt(badge.style.left, 10), y: Number.parseInt(badge.style.top, 10) };
-    });
-    await page.mouse.move(waitingPoint.x, waitingPoint.y);
-    await expect.poll(() => page.evaluate(() => document.querySelector("#koppy-stack-cursor").style.pointerEvents)).toBe("auto");
-    await page.mouse.move(waitingPoint.x + 1, waitingPoint.y + 1);
-    await page.waitForTimeout(140);
-    await page.locator("#koppy-stack-cursor").click();
+test("badge: hidden at N=1, ▣ N at N>=2, click writes all (image/png x2), right click clears", async ({ page }) => {
+    await stackPage(page);
+    await copyNth(page, 0);
+    expect(await page.evaluate(() => { const b = document.querySelector("#koppy-stack-cursor"); return !b || getComputedStyle(b).display === "none"; })).toBe(true);
+    await copyNth(page, 1);
+    const badge = page.locator("#koppy-stack-cursor");
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveText("▣ 2");
+    expect(await page.evaluate(() => document.querySelectorAll("#koppy-stack-cursor").length)).toBe(1);
+    await badge.click();
+    await expect.poll(() => page.evaluate(() => window.__bridgeWrites)).toEqual([["image/png", "image/png"]]);
     await expect.poll(() => page.evaluate(() => window.__stackController.getStackState().accepted)).toBe(true);
-    const captured = await page.locator("#koppy-stack-cursor").boundingBox();
-    const releasePoint = { x: Math.round(captured.x + captured.width + 140), y: Math.round(captured.y + captured.height / 2) };
-    await page.mouse.move(releasePoint.x, releasePoint.y);
-    await expect.poll(() => page.evaluate(() => document.querySelector("#koppy-stack-cursor").style.pointerEvents)).toBe("none");
-    await expect.poll(() => page.evaluate(() => document.querySelector("#koppy-stack-cursor").style.left)).toBe((releasePoint.x + 34) + "px");
-    fs.mkdirSync(path.resolve("test-results"), { recursive: true });
-    await page.screenshot({ path: "test-results/koppy-stack-feedback.png" });
+    await badge.click({ button: "right" });
+    await expect.poll(() => page.evaluate(() => window.__stackController.getStackState().count)).toBe(0);
+    await expect(badge).toBeHidden();
+});
 
-    const cleared = await page.evaluate(() => window.__stackController.clearStack());
-    expect(cleared).toMatchObject({ enabled: false, parked: false, count: 0, bytes: 0, ready: false });
-    expect(await page.evaluate(async () => (await navigator.clipboard.read()).length)).toBe(1);
+test("list survives a page reload; 11th image warns once and Cmd+Z restores", async ({ page }) => {
+    await stackPage(page);
+    await copyNth(page, 0);
+    await copyNth(page, 1);
+    await page.evaluate(() => window.__stackController.whenReady());
+    await page.waitForTimeout(150);
+    await page.reload();
+    await stackBoot(page);
+    await expect.poll(() => page.evaluate(() => window.__stackController.getStackState().count)).toBe(2);
+    await expect(page.locator("#koppy-stack-cursor")).toHaveText("▣ 2");
+    await page.hover("#image");
+    for (let n = 2; n < 10; n += 1) await copyNth(page, n);
+    expect(await page.evaluate(() => window.__stackController.getStackState().count)).toBe(10);
+    await page.evaluate(() => { window.__stackSource = "https://images.example.test/original-10.png"; window.__stackController.setHoveredImage(document.getElementById("image"), true); });
+    await page.keyboard.press("Meta+C");
+    await expect(page.locator("#koppy-copy-toast")).toContainText("en eski görsel çıkarıldı (sınır 10)");
+    expect(await page.evaluate(() => window.__stackController.getStackState().count)).toBe(10);
+    await page.keyboard.press("Meta+Z");
+    await expect.poll(() => page.evaluate(() => window.__stackController.getStackState().count)).toBe(10);
+    expect(await page.evaluate(() => window.__stackController.getStackState().bytes > 0)).toBe(true);
+    await page.screenshot({ path: "test-results/koppy-badge-only.png" });
 });
 
 test("built Koppy userscript boots with Tampermonkey-shaped grants and resolves current udm=2 metadata", async ({ page }) => {

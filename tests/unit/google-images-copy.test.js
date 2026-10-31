@@ -1048,3 +1048,100 @@ test("fetch-first: slow GM fallback shows the permission-wait toast", async () =
     await Koppy.requestImageFetchFirst("https://example.com/a.png", gmRequest, { fetchImpl, permissionWaitMs: 10, onPermissionWait: () => { waited = true; } }).promise;
     assert.equal(waited, true);
 });
+
+function fakeIndexedDB() {
+    const data = new Map();
+    const req = (fn) => { const r = {}; setTimeout(() => { try { r.result = fn(); r.onsuccess && r.onsuccess(); } catch (e) { r.error = e; r.onerror && r.onerror(); } }, 0); return r; };
+    const store = {
+        clear() { data.clear(); },
+        put(v) { data.set(v.seq, v); },
+        getAll() { return req(() => [...data.values()]); },
+    };
+    const db = {
+        objectStoreNames: { contains: () => true },
+        createObjectStore() { return store; },
+        transaction() {
+            const tx = { objectStore: () => store };
+            setTimeout(() => tx.oncomplete && tx.oncomplete(), 5);
+            return tx;
+        },
+    };
+    return { open() { const r = {}; setTimeout(() => { r.result = db; r.onsuccess && r.onsuccess(); }, 0); return r; }, data };
+}
+
+function stackController(idb, extra) {
+    const dom = new JSDOM(`<!doctype html><img id="image" width="320" height="200" src="https://images.example.test/s.jpg">`, { url: "https://en.wikipedia.org/wiki/X" });
+    const image = makeVisible(dom.window.document.getElementById("image"), 320, 200);
+    if (idb) Object.defineProperty(dom.window, "indexedDB", { value: idb, configurable: true });
+    let src = "https://images.example.test/o-0.png";
+    class CI { constructor(d) { this.data = d; } }
+    const notes = [];
+    const controller = Koppy.createController(Object.assign({
+        document: dom.window.document, window: dom.window,
+        location: dom.window.location,
+        navigator: { clipboard: { async write() {} } }, ClipboardItem: CI,
+        notify: (m) => notes.push(m),
+        resolvePic: () => ({ src, type: "rule" }),
+        requestImage: () => ({ promise: Promise.resolve({ blob: new Blob(["i"], { type: "image/jpeg" }) }), abort() {} }),
+        normalizeImage: async () => ({ blob: new Blob(["png-bytes"], { type: "image/png" }), width: 200, height: 100 }),
+    }, extra));
+    const copy = async n => {
+        src = "https://images.example.test/o-" + n + ".png";
+        controller.setHoveredImage(image);
+        return controller.copyHoveredImage({ key: "c", metaKey: true, target: dom.window.document.body, preventDefault() {}, stopImmediatePropagation() {} });
+    };
+    return { controller, copy, notes, dom };
+}
+
+test("stack add/remove/limit: 11th evicts oldest with a visible line, undo restores it", async () => {
+    const { controller, copy, notes, dom } = stackController(null);
+    for (let n = 0; n < 10; n += 1) await copy(n);
+    assert.equal(controller.getStackState().count, 10);
+    assert.equal(notes.some(m => /en eski görsel çıkarıldı/.test(m)), false);
+    await copy(10);
+    assert.equal(controller.getStackState().count, 10);
+    assert.equal(notes.filter(m => /en eski görsel çıkarıldı \(sınır 10\)/.test(m)).length, 1);
+    const undone = controller.undoStack();
+    assert.equal(undone.undone, true);
+    assert.equal(undone.state.count, 10);
+    // the restored set is {0..9}: copying 10 again must evict again (0 is back, 10 is gone)
+    await copy(10);
+    assert.equal(notes.filter(m => /en eski görsel çıkarıldı/.test(m)).length, 2);
+    assert.equal(controller.undoStack().undone, true);
+    assert.equal(controller.undoStack().undone, false);
+    controller.clearStack();
+    assert.equal(controller.getStackState().count, 0);
+    assert.equal(controller.undoStack().state.count, 10);
+    // badge hidden for N<2, visible at N>=2
+    const badge = () => dom.window.document.querySelector("#koppy-stack-cursor");
+    assert.equal(badge().style.display, "block");
+    assert.equal(badge().textContent, "▣ 10");
+});
+
+test("stack badge is absent at N=1 and the target label is gone", async () => {
+    const { copy, dom } = stackController(null);
+    await copy(0);
+    assert.equal(dom.window.document.querySelector("#koppy-stack-cursor"), null);
+    await copy(1);
+    assert.equal(dom.window.document.querySelector("#koppy-stack-cursor").textContent, "▣ 2");
+    assert.doesNotMatch(dom.window.document.documentElement.textContent, /ChatGPT|sınır 10/);
+});
+
+test("stack persists in IndexedDB and is restored by a new controller", async () => {
+    const idb = fakeIndexedDB();
+    const first = stackController(idb);
+    first.controller.start();
+    await first.copy(0);
+    await first.copy(1);
+    await first.controller.whenReady();
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(idb.data.size, 2);
+    const second = stackController(idb);
+    second.controller.start();
+    assert.equal(await second.controller.whenReady(), true);
+    assert.equal(second.controller.getStackState().count, 2);
+    assert.equal(second.dom.window.document.querySelector("#koppy-stack-cursor").textContent, "▣ 2");
+    second.controller.clearStack();
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(idb.data.size, 0);
+});
