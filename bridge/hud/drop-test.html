@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf-8><title>Koppy drop-test</title>
+<body style="font:20px -apple-system;margin:0">
+<div id=z style="margin:40px;padding:80px;border:4px dashed #888;text-align:center">Drop files here</div>
+<pre id=out style="margin:40px">files.length = (none)</pre>
+<script>
+const z=document.getElementById('z'),o=document.getElementById('out');
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();
+ const f=[...e.dataTransfer.files];
+ o.textContent='files.length = '+e.dataTransfer.files.length+'\nitems.length = '+e.dataTransfer.items.length+'\n'+f.map(x=>x.name+' '+x.type+' '+x.size).join('\n');
+ document.title='DROP:'+e.dataTransfer.files.length;});
+</script>
