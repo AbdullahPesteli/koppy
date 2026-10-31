@@ -1397,6 +1397,58 @@
         return prepared.blob;
     }
 
+    // K21: best-effort mirror of every successful copy into the bridge's
+    // shared stack (POST /v1/stack/add). Never throws to the caller; any failure
+    // rejects with a short errorKind so the controller can log one quiet line.
+    const STACK_BRIDGE_URL = "http://127.0.0.1:47651";
+    const STACK_TOKEN_KEY = "koppy.bridgeToken";
+    function createStackPush(settings) {
+        const cfg = settings || {};
+        const bridgeUrl = cfg.bridgeUrl || STACK_BRIDGE_URL;
+        function http() {
+            if (cfg.httpRequest !== undefined) return cfg.httpRequest;
+            return typeof GM_xmlhttpRequest === "function" ? GM_xmlhttpRequest : null;
+        }
+        async function token() {
+            try {
+                if (typeof cfg.getToken === "function") return String(await cfg.getToken() || "").trim();
+                if (typeof GM_getValue === "function") return String(await GM_getValue(STACK_TOKEN_KEY, "") || "").trim();
+            } catch (_) { /* no token */ }
+            return "";
+        }
+        return async function push(blob, name) {
+            const request = http();
+            if (typeof request !== "function") return { skipped: "no-http" };
+            const secret = await token();
+            if (!secret) return { skipped: "no-token" };
+            const mime = blob && blob.type === "image/jpeg" ? "image/jpeg" : "image/png";
+            const safeName = String(name || "koppy.png").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
+            return new Promise((resolve, reject) => {
+                let done = false;
+                const fail = kind => { if (!done) { done = true; reject(Object.assign(new Error(kind), { errorKind: kind })); } };
+                try {
+                    request({
+                        method: "POST", url: bridgeUrl + "/v1/stack/add", data: blob, anonymous: true, timeout: cfg.timeout || 15000,
+                        headers: { "Content-Type": mime, "X-Koppy-Token": secret, "X-Koppy-Name": safeName },
+                        onload(response) {
+                            if (done) return;
+                            const status = Number(response && response.status);
+                            if (status === 401) return fail("unauthorized");
+                            if (status !== 200) return fail("http-" + status);
+                            let body = null;
+                            try { body = JSON.parse(response.responseText); } catch (_) { return fail("bad-response"); }
+                            done = true;
+                            resolve({ pushed: true, count: body && body.count, evicted: body && body.evicted || null, duplicate: Boolean(body && body.duplicate) });
+                        },
+                        onerror() { fail("unreachable"); },
+                        ontimeout() { fail("timeout"); },
+                        onabort() { fail("aborted"); },
+                    });
+                } catch (_) { fail("unreachable"); }
+            });
+        };
+    }
+
     function createController(dependencies) {
         const deps = dependencies || {};
         const diagnostics = deps.diagnostics || (typeof globalThis !== "undefined" && globalThis.KoppyDiagnostics);
@@ -1461,6 +1513,10 @@
             : createIndexedDbStack(windowLike && windowLike.indexedDB, "koppy-stack");
         const stackBadge = createStackBadge(documentLike, { onAccept: () => acceptStack(), onClear: () => clearStack() });
         let persistQueue = Promise.resolve();
+        const stackPush = deps.stackPush !== undefined ? deps.stackPush : createStackPush({
+            httpRequest: deps.httpRequest, getToken: deps.getToken, bridgeUrl: deps.bridgeUrl,
+        });
+        let pushSeq = 0;
         let undoSnapshot = null;
         let ready = Promise.resolve(false);
 
@@ -1589,7 +1645,28 @@
             stack.delivering = false;
             diagnostic("stack_added", { imageCount: stack.items.length, totalBytes: stack.bytes, width: prepared.width, height: prepared.height, candidateSource: prepared.source || "unknown" });
             persistStack();
-            return { added: true, evicted, evictedBy, state: emitStackChange() };
+            return { added: true, evicted, evictedBy, previous: before, state: emitStackChange() };
+        }
+
+        function blobOf(prepared) { return prepared && prepared.blob; }
+
+        // Fire-and-forget: the copy flow never awaits the bridge.
+        function mirrorToBridge(blob, stacked) {
+            if (typeof stackPush !== "function" || !blob) return;
+            pushSeq += 1;
+            let outcome;
+            try { outcome = Promise.resolve(stackPush(blob, "koppy-" + Date.now().toString(36) + "-" + pushSeq + ".png")); }
+            catch (_) { outcome = Promise.reject({ errorKind: "unknown" }); }
+            outcome.then(result => {
+                if (!result || result.skipped) return;
+                diagnostic("stack_push_ok", { outcome: result.duplicate ? "duplicate" : "added", imageCount: result.count });
+                if (result.evicted && !stacked.evicted) {
+                    if (!undoSnapshot && stacked.previous) undoSnapshot = stacked.previous;
+                    notify("en eski görsel çıkarıldı (sınır " + MAX_STACK_ITEMS + ") · ⌘Z geri al", "progress");
+                }
+            }, cause => {
+                diagnostic("stack_push_failed", { errorKind: String(cause && cause.errorKind || "unknown") });
+            });
         }
 
         function acceptStack() {
@@ -2034,6 +2111,7 @@
                 ]));
                 const [prepared] = await Promise.all([preparedPromise, writePromise]);
                 const stacked = addToStack(prepared);
+                if (stacked.added) mirrorToBridge(blobOf(prepared), stacked);
                 // Normal Cmd+C remains visually and behaviorally a normal copy.
                 // The only passive affordance is the calm two-or-more Copies badge.
                 feedback.complete(copyState.element, prepared.width, prepared.height, prepared.isThumbnailFallback, null);
@@ -2174,6 +2252,7 @@
         MAX_STACK_BYTES,
         MAX_STACK_ITEMS,
         createController,
+        createStackPush,
         createCopyFeedback,
         createToast,
         detectClipboardAsset,
