@@ -390,18 +390,18 @@
                     finally { update.disabled = false; }
                 });
                 updateCard.appendChild(update);
-                updateCard.appendChild(create(doc, "p", "hint", "Güncellemeyi Tampermonkey yapar. Tampermonkey → Yardımcı Programlar → URL'den yükle"));
+                updateCard.appendChild(create(doc, "p", "hint", "Tampermonkey güncellemeyi kendisi yapar; hemen istersen Tampermonkey menüsü → 'Kullanıcı betiği güncellemelerini denetle'"));
                 const copy = create(doc, "button", "copy-update-url", "URL'yi kopyala");
                 copy.type = "button";
                 copy.addEventListener("click", async event => {
                     if (!isUserEvent(event)) return;
                     try {
                         await settings.copyUpdateUrl();
-                        setStatus("URL kopyalandı · Tampermonkey'de URL'den yükle adımını kullan");
+                        setStatus("URL kopyalandı · kurulum bağlantısı panoda");
                     } catch (_) { setStatus("URL kopyalanamadı", true); }
                 });
                 updateCard.appendChild(copy);
-                const raw = create(doc, "a", "raw-update", "ham dosyayı aç");
+                const raw = create(doc, "a", "raw-update", "sürüm bilgisini aç");
                 raw.href = settings.updateUrl || "#";
                 raw.style.cssText = "font-size:10px;margin-left:10px;color:#9facc6";
                 raw.addEventListener("click", event => {
@@ -409,7 +409,7 @@
                     if (!isUserEvent(event)) return;
                     try {
                         settings.openRawUpdate();
-                        setStatus("Ham dosya açıldı · bu işlem güncelleme onayı değildir");
+                        setStatus("Sürüm bilgisi açıldı · bu işlem güncelleme onayı değildir");
                     } catch (_) { setStatus("Ham dosya açılamadı", true); }
                 });
                 updateCard.appendChild(raw);

@@ -17,7 +17,7 @@
 // @namespace            https://github.com/AbdullahPesteli/koppy
 // @homepage             https://github.com/AbdullahPesteli/koppy
 // @supportURL           https://github.com/AbdullahPesteli/koppy/issues
-// @updateURL            https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js
+// @updateURL            https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.meta.js
 // @downloadURL          https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js
 // @connect              www.google.com
 // @connect              www.google.com.hk
@@ -36872,18 +36872,18 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                     finally { update.disabled = false; }
                 });
                 updateCard.appendChild(update);
-                updateCard.appendChild(create(doc, "p", "hint", "Güncellemeyi Tampermonkey yapar. Tampermonkey → Yardımcı Programlar → URL'den yükle"));
+                updateCard.appendChild(create(doc, "p", "hint", "Tampermonkey güncellemeyi kendisi yapar; hemen istersen Tampermonkey menüsü → 'Kullanıcı betiği güncellemelerini denetle'"));
                 const copy = create(doc, "button", "copy-update-url", "URL'yi kopyala");
                 copy.type = "button";
                 copy.addEventListener("click", async event => {
                     if (!isUserEvent(event)) return;
                     try {
                         await settings.copyUpdateUrl();
-                        setStatus("URL kopyalandı · Tampermonkey'de URL'den yükle adımını kullan");
+                        setStatus("URL kopyalandı · kurulum bağlantısı panoda");
                     } catch (_) { setStatus("URL kopyalanamadı", true); }
                 });
                 updateCard.appendChild(copy);
-                const raw = create(doc, "a", "raw-update", "ham dosyayı aç");
+                const raw = create(doc, "a", "raw-update", "sürüm bilgisini aç");
                 raw.href = settings.updateUrl || "#";
                 raw.style.cssText = "font-size:10px;margin-left:10px;color:#9facc6";
                 raw.addEventListener("click", event => {
@@ -36891,7 +36891,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                     if (!isUserEvent(event)) return;
                     try {
                         settings.openRawUpdate();
-                        setStatus("Ham dosya açıldı · bu işlem güncelleme onayı değildir");
+                        setStatus("Sürüm bilgisi açıldı · bu işlem güncelleme onayı değildir");
                     } catch (_) { setStatus("Ham dosya açılamadı", true); }
                 });
                 updateCard.appendChild(raw);
@@ -39649,7 +39649,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         globalThis.KoppyPreviewFit.install({ ImgWindowC: ImgWindowC, prefs: prefs, window: window });
 
         const koppyOpenUpdate = globalThis.KoppyControlDeck.createUpdateChecker({
-            url: "https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js", version: GM_info.script.version,
+            url: "https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.meta.js", version: GM_info.script.version,
             request: options => GM_xmlhttpRequest(options),
         });
         const koppyCopyDiagnostics = () => {
@@ -39701,9 +39701,9 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             },
             openUpdate: koppyOpenUpdate,
             installedVersion: GM_info.script.version,
-            updateUrl: "https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js",
+            updateUrl: "https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.meta.js",
             copyUpdateUrl: () => _GM_setClipboard("https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js", "text"),
-            openRawUpdate: () => _GM_openInTab("https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js", {active:true}),
+            openRawUpdate: () => _GM_openInTab("https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.meta.js", {active:true}),
             openGallery: koppyOpenGallery,
             openStitcher: koppyOpenStitcher,
             toggleFloatBar: koppyToggleFloatBar,

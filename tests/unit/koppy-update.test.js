@@ -26,7 +26,7 @@ for (const result of ['0.8.2', '0.8.3', 'error']) {
         assert.match(root.querySelector('.status').textContent,
             result === 'error' ? /yayın okunamadı/ : result === '0.8.2' ? /Güncel \(0.8.2\)/ : /0.8.3 hazır/);
         assert.match(root.textContent, /Kurulu sürüm: 0.8.2/);
-        assert.match(root.textContent, /Tampermonkey → Yardımcı Programlar → URL'den yükle/);
+        assert.match(root.textContent, /Tampermonkey güncellemeyi kendisi yapar; hemen istersen Tampermonkey menüsü → 'Kullanıcı betiği güncellemelerini denetle'/);
         root.querySelector('.copy-update-url').click();
         await new Promise(resolve => setImmediate(resolve));
         assert.deepEqual(copies, [url]);
@@ -79,4 +79,44 @@ test('update GET reads the published version without opening a tab', async () =>
     });
     assert.equal(await check(), 'Güncel (0.8.2)');
     assert.equal(tabs, 0);
+});
+
+// ---- K30: lightweight Koppy.meta.js, identical header, frozen grant/connect ----
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const root = path.resolve(__dirname, '../..');
+const header = text => text.slice(0, text.indexOf('// ==/UserScript==') + '// ==/UserScript=='.length);
+const lines = (text, key) => header(text).split('\n').filter(l => new RegExp('^// @' + key + '\\s').test(l)).map(l => l.replace(/\s+/g, ' ').trim());
+
+test('K30 build emits Koppy.meta.js with a header byte-identical to dist', () => {
+    const out = path.join(process.env.TMPDIR || require('node:os').tmpdir(), 'k30-build-' + process.pid);
+    fs.mkdirSync(out, { recursive: true });
+    execFileSync(process.execPath, [path.join(root, 'scripts/build.mjs')], { cwd: root, env: { ...process.env, KOPPY_BUILD_OUT: path.join(out, 'Koppy.user.js') } });
+    const full = fs.readFileSync(path.join(out, 'Koppy.user.js'), 'utf8');
+    const meta = fs.readFileSync(path.join(out, 'Koppy.meta.js'), 'utf8');
+    assert.equal(meta, header(full) + '\n');
+    assert.ok(Buffer.byteLength(meta) < 8192, 'meta.js must stay a few KB');
+    assert.ok(meta.startsWith('// ==UserScript=='));
+    fs.rmSync(out, { recursive: true, force: true });
+});
+
+test('K30 committed dist header equals dist/Koppy.meta.js; updateURL=meta, downloadURL=full', () => {
+    const full = fs.readFileSync(path.join(root, 'dist/Koppy.user.js'), 'utf8');
+    const meta = fs.readFileSync(path.join(root, 'dist/Koppy.meta.js'), 'utf8');
+    assert.equal(meta, header(full) + '\n');
+    assert.match(meta, /^\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/AbdullahPesteli\/koppy\/release\/dist\/Koppy\.meta\.js$/m);
+    assert.match(meta, /^\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/AbdullahPesteli\/koppy\/release\/dist\/Koppy\.user\.js$/m);
+    assert.match(meta, new RegExp('^// @version\\s+' + require('../../package.json').version.replace(/\./g, '\\.') + '$', 'm'));
+});
+
+test('K30 @grant/@connect lists are identical to origin/release (silent update must not re-prompt)', t => {
+    let released;
+    try { released = execFileSync('git', ['show', 'origin/release:dist/Koppy.user.js'], { cwd: root, maxBuffer: 64e6 }).toString(); }
+    catch (_) { t.skip('origin/release not available'); return; }
+    const current = fs.readFileSync(path.join(root, 'dist/Koppy.meta.js'), 'utf8');
+    for (const key of ['grant', 'connect', 'require', 'match', 'include', 'run-at', 'noframes']) {
+        assert.deepEqual(lines(current, key), lines(released, key), '@' + key + ' differs from origin/release');
+    }
+    assert.ok(lines(current, 'grant').length > 0 && lines(current, 'connect').length > 0);
 });

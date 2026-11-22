@@ -79,13 +79,32 @@ check("dist bridge SCRIPT_VERSION equals package.json", () => {
 
 const branchProc = git("rev-parse", "--abbrev-ref", "HEAD");
 const targetBranch = argVal("--branch") || process.env.KOPPY_RELEASE_BRANCH || (branchProc.stdout || "").trim();
-const rawRe = /^https:\/\/raw\.githubusercontent\.com\/AbdullahPesteli\/koppy\/(.+)\/dist\/Koppy\.user\.js$/;
-for (const key of ["updateURL", "downloadURL"]) {
-    check(`dist ${key} branch equals target branch`, () => {
-        const u = meta(key); const m = u && u.match(rawRe);
+const rawRe = (file) => new RegExp(`^https://raw\\.githubusercontent\\.com/AbdullahPesteli/koppy/(.+)/dist/${file}$`);
+// K30: @updateURL -> tiny Koppy.meta.js; @downloadURL -> full Koppy.user.js.
+for (const [key, file] of [["updateURL", "Koppy\\.meta\\.js"], ["downloadURL", "Koppy\\.user\\.js"]]) {
+    check(`dist ${key} branch equals target branch (${file.replace(/\\/g, "")})`, () => {
+        const u = meta(key); const m = u && u.match(rawRe(file));
         return { ok: !!m && m[1] === targetBranch, detail: `url-branch=${m ? m[1] : u} target=${targetBranch}` };
     });
 }
+
+// K30: Koppy.meta.js must exist, equal the dist header byte-for-byte, and carry package @version.
+const metaPath = path.join(root, "dist/Koppy.meta.js");
+const headerOf = (text) => text.slice(0, text.indexOf("// ==/UserScript==") + "// ==/UserScript==".length) + "\n";
+check("dist/Koppy.meta.js exists and is small", () => {
+    if (!fs.existsSync(metaPath)) return { ok: false, detail: "dist/Koppy.meta.js missing" };
+    const size = fs.statSync(metaPath).size;
+    return { ok: size > 0 && size < 16384, detail: `${size} bytes` };
+});
+check("dist/Koppy.meta.js equals dist header byte-for-byte", () => {
+    if (!dist || !fs.existsSync(metaPath)) return { ok: false, detail: "dist or meta.js missing" };
+    return { ok: fs.readFileSync(metaPath, "utf8") === headerOf(dist), detail: "header slice compared" };
+});
+check("dist/Koppy.meta.js @version equals package.json", () => {
+    if (!fs.existsSync(metaPath)) return { ok: false, detail: "meta.js missing" };
+    const m = fs.readFileSync(metaPath, "utf8").match(/^\/\/ @version\s+(\S+)/m);
+    return { ok: !!m && m[1] === pkgVersion, detail: `meta=${m ? m[1] : "missing"} package=${pkgVersion}` };
+});
 
 check("HEAD carries tag v<package.version> (exact HEAD, not 'latest by date')", () => {
     const t = git("tag", "--points-at", "HEAD");
@@ -104,7 +123,9 @@ check("dist rebuilt from source is byte-identical (sha256)", () => {
     const b = spawnSync(process.execPath, [path.join(root, "scripts/build.mjs")], { cwd: root, encoding: "utf8", env: { ...process.env, KOPPY_BUILD_OUT: out } });
     if (b.status !== 0 || !fs.existsSync(out)) return { ok: false, detail: `build failed rc=${b.status}: ${(b.stderr || "").trim().slice(0, 200)}` };
     const a = sha(fs.readFileSync(out)), d = sha(dist);
+    const metaOk = fs.existsSync(metaPath) && fs.existsSync(path.join(dir, "Koppy.meta.js")) && fs.readFileSync(path.join(dir, "Koppy.meta.js"), "utf8") === fs.readFileSync(metaPath, "utf8");
     fs.rmSync(dir, { recursive: true, force: true });
+    if (!metaOk) return { ok: false, detail: "rebuilt Koppy.meta.js differs from dist/Koppy.meta.js (or missing)" };
     return { ok: a === d, detail: `rebuilt=${a.slice(0, 12)}… dist=${d.slice(0, 12)}…` };
 });
 

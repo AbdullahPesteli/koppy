@@ -32,7 +32,12 @@ for (const release of ['0.8.2', '0.8.3', 'error']) {
         await expect(host.locator('.status')).toContainText('URL kopyalandı');
         const state = await page.evaluate(() => ({ tabs: __tabs, copies: __copies, requests: __requests }));
         expect(state.tabs).toHaveLength(0);
-        expect(state.copies).toEqual([[state.requests[0].url, 'text']]);
+        // K30: version is read from the tiny meta.js; the copied install URL is the full script.
+        const header = (key) => dist.match(new RegExp('^// @' + key + '\\s+(\\S+)', 'm'))[1];
+        expect(state.requests[0].url).toBe(header('updateURL'));
+        expect(state.requests[0].url).toMatch(/\/Koppy\.meta\.js$/);
+        expect(state.copies).toEqual([[header('downloadURL'), 'text']]);
+        expect(header('downloadURL')).toMatch(/\/Koppy\.user\.js$/);
         expect(state.requests[0]).toMatchObject({ method: 'GET', cache: false, timeout: 5000 });
         expect(context.pages()).toHaveLength(1);
         expect(page.url()).toBe('about:blank');

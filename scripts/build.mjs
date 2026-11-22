@@ -102,8 +102,12 @@ for (const [from, to] of replacements) {
     source = source.replace(from, to);
 }
 
-const updateUrl = "https://raw.githubusercontent.com/AbdullahPesteli/koppy/" + releaseBranch + "/dist/Koppy.user.js";
-const koppyUpdateMetadata = "// @updateURL            " + updateUrl + "\n// @downloadURL          " + updateUrl;
+// K30: @updateURL points at the tiny header-only Koppy.meta.js so Tampermonkey's
+// periodic check downloads a few KB instead of the ~6 MB script; @downloadURL stays the full script.
+const rawBase = "https://raw.githubusercontent.com/AbdullahPesteli/koppy/" + releaseBranch + "/dist/";
+const updateUrl = rawBase + "Koppy.meta.js";
+const downloadUrl = rawBase + "Koppy.user.js";
+const koppyUpdateMetadata = "// @updateURL            " + updateUrl + "\n// @downloadURL          " + downloadUrl;
 const koppySupportUrl = "// @supportURL           https://github.com/AbdullahPesteli/koppy/issues";
 if (!source.includes(koppySupportUrl)) throw new Error("Koppy support URL marker missing after metadata replacement");
 source = source.replace(koppySupportUrl, koppySupportUrl + "\n" + koppyUpdateMetadata);
@@ -383,7 +387,7 @@ const controlDeckIntegration = `        const koppyOpenUpdate = globalThis.Koppy
             openUpdate: koppyOpenUpdate,
             installedVersion: GM_info.script.version,
             updateUrl: ${JSON.stringify(updateUrl)},
-            copyUpdateUrl: () => _GM_setClipboard(${JSON.stringify(updateUrl)}, "text"),
+            copyUpdateUrl: () => _GM_setClipboard(${JSON.stringify(downloadUrl)}, "text"),
             openRawUpdate: () => _GM_openInTab(${JSON.stringify(updateUrl)}, {active:true}),
             openGallery: koppyOpenGallery,
             openStitcher: koppyOpenStitcher,
@@ -405,3 +409,14 @@ source = source.replace(marker, diagnosticsPersistence + integration + controlDe
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 fs.writeFileSync(outputPath, source);
 console.log(`Built ${path.relative(root, outputPath)} (${source.length} bytes)`);
+
+// K30: Koppy.meta.js is sliced from the SAME final source (single authority, no hand-written copy).
+const metaStartToken = "// ==UserScript==";
+const metaEndToken = "// ==/UserScript==";
+const metaStart = source.indexOf(metaStartToken);
+const metaEnd = source.indexOf(metaEndToken);
+if (metaStart !== 0 || metaEnd === -1) throw new Error("Userscript metadata block must open the built file");
+const metaSource = source.slice(0, metaEnd + metaEndToken.length) + "\n";
+const metaPath = path.join(path.dirname(outputPath), "Koppy.meta.js");
+fs.writeFileSync(metaPath, metaSource);
+console.log(`Built ${path.relative(root, metaPath)} (${metaSource.length} bytes)`);
