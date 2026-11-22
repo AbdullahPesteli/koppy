@@ -2,12 +2,15 @@ import AppKit
 import Darwin
 import Foundation
 import Security
+import CryptoKit
 
 // Koppy Bridge is intentionally a small, loopback-only process. It accepts
 // framed PNGs from the Tampermonkey sandbox and writes independent pasteboard
 // items. It does not inspect browser traffic, cookies, URLs, or clipboard data.
 private var port: UInt16 = 47651
 private var tokenFileOverride: String? = nil
+private var stackDirOverride: String? = nil
+private let stackMaxItemBytes = 25 * 1024 * 1024
 private let rateLimitPerMinute = 10
 private var requestTimes: [Date] = []
 private let maxItems = 10
@@ -195,6 +198,7 @@ private func response(_ fd: Int32, status: Int, payload: [String: Any]) {
     case 400: reason = "Bad Request"
     case 401: reason = "Unauthorized"
     case 404: reason = "Not Found"
+    case 409: reason = "Conflict"
     case 405: reason = "Method Not Allowed"
     case 429: reason = "Too Many Requests"
     case 413: reason = "Payload Too Large"
@@ -291,6 +295,141 @@ private func writeToClipboard(_ images: [Data]) throws {
     try write(images, to: NSPasteboard.general)
 }
 
+// ---- Stack API (STACK-API.md v1): server-side image stack, 10 items / 150 MB ----
+private struct StackItem {
+    let id: String, name: String, bytes: Int, addedAt: Double, sha: String
+}
+private var stackItems: [StackItem] = []
+private var stackLoaded = false
+
+private func stackDirectory() throws -> URL {
+    let url: URL
+    if let o = stackDirOverride { url = URL(fileURLWithPath: o, isDirectory: true) }
+    else { url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/Koppy/stack", isDirectory: true) }
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    return url
+}
+private func stackFile(_ id: String) throws -> URL { try stackDirectory().appendingPathComponent(id + ".png") }
+private func validStackID(_ id: String) -> Bool { id.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil }
+
+private func stackSave() {
+    guard let dir = try? stackDirectory() else { return }
+    let arr: [[String: Any]] = stackItems.map { ["id": $0.id, "name": $0.name, "bytes": $0.bytes, "addedAt": $0.addedAt, "sha": $0.sha] }
+    let file = dir.appendingPathComponent("index.json")
+    if let data = try? JSONSerialization.data(withJSONObject: arr) {
+        FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
+    }
+}
+private func stackLoad() {
+    guard !stackLoaded else { return }
+    stackLoaded = true
+    guard let dir = try? stackDirectory(),
+          let data = try? Data(contentsOf: dir.appendingPathComponent("index.json")),
+          let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+    stackItems = arr.compactMap { d in
+        guard let id = d["id"] as? String, validStackID(id), let name = d["name"] as? String,
+              let bytes = d["bytes"] as? Int, let at = d["addedAt"] as? Double, let sha = d["sha"] as? String,
+              FileManager.default.fileExists(atPath: dir.appendingPathComponent(id + ".png").path) else { return nil }
+        return StackItem(id: id, name: name, bytes: bytes, addedAt: at, sha: sha)
+    }.sorted { $0.addedAt < $1.addedAt }
+}
+private func stackTotal() -> Int { stackItems.reduce(0) { $0 + $1.bytes } }
+private func sanitizeName(_ raw: String?) -> String {
+    let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._- ")
+    let base = (raw ?? "").removingPercentEncoding ?? (raw ?? "")
+    var out = String(base.filter { allowed.contains($0) }.prefix(80)).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+    if out.isEmpty { out = "image.png" }
+    return out
+}
+private func stackRemoveFile(_ item: StackItem) { if let f = try? stackFile(item.id) { try? FileManager.default.removeItem(at: f) } }
+
+private func rawResponse(_ fd: Int32, contentType: String, body: Data) {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    let bytes = Data(head.utf8) + body
+    bytes.withUnsafeBytes { pointer in
+        var written = 0
+        while written < pointer.count {
+            let r = Darwin.send(fd, pointer.baseAddress!.advanced(by: written), pointer.count - written, 0)
+            if r <= 0 { break }
+            written += r
+        }
+    }
+}
+
+// Returns true if the request was a stack route (and has been answered).
+private func handleStack(_ fd: Int32, _ request: Request, token: String) throws -> Bool {
+    let route = request.path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? request.path
+    guard route == "/v1/stack" || route.hasPrefix("/v1/stack/") else { return false }
+    // Failed token attempts count against the 10/min limiter (guess throttling);
+    // authenticated stack calls are not limited because the HUD polls the list.
+    guard tokenMatches(request, token) else {
+        if !allowRequest() { throw BridgeError.rateLimited }
+        throw BridgeError.unauthorized
+    }
+    stackLoad()
+    func ok(_ payload: [String: Any]) { requestResult(request, status: 200); response(fd, status: 200, payload: payload) }
+    func fail(_ status: Int, _ msg: String) { requestResult(request, status: status); response(fd, status: status, payload: ["ok": false, "error": msg]) }
+
+    switch (request.method, route) {
+    case ("POST", "/v1/stack/add"):
+        let ctype = (request.headers["content-type"] ?? "").lowercased().split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        guard ctype == "image/png" || ctype == "image/jpeg" else { fail(415, "yalnız image/png veya image/jpeg"); return true }
+        guard request.body.count <= stackMaxItemBytes else { fail(413, "tek öğe 25 MB sınırını aşıyor"); return true }
+        guard !request.body.isEmpty else { fail(400, "gövde boş"); return true }
+        let isPNG = request.body.starts(with: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+        let isJPG = request.body.starts(with: Data([0xFF, 0xD8, 0xFF]))
+        guard (ctype == "image/png" && isPNG) || (ctype == "image/jpeg" && isJPG) else { fail(415, "içerik bildirilen türle uyuşmuyor"); return true }
+        guard let rep = NSBitmapImageRep(data: request.body), rep.pixelsWide > 0, rep.pixelsHigh > 0 else { fail(400, "görsel doğrulanamadı"); return true }
+        let sha = SHA256.hash(data: request.body).map { String(format: "%02x", $0) }.joined()
+        let id = String(sha.prefix(16))
+        if let existing = stackItems.first(where: { $0.sha == sha }) {
+            ok(["id": existing.id, "count": stackItems.count, "bytes": stackTotal(), "duplicate": true]); return true
+        }
+        var png = request.body
+        if isJPG {
+            guard let converted = rep.representation(using: .png, properties: [:]) else { fail(400, "JPEG PNG'ye çevrilemedi"); return true }
+            png = converted
+        }
+        let file = try stackFile(id)
+        guard FileManager.default.createFile(atPath: file.path, contents: png, attributes: [.posixPermissions: 0o600]) else { fail(500, "dosya yazılamadı"); return true }
+        stackItems.append(StackItem(id: id, name: sanitizeName(request.headers["x-koppy-name"]), bytes: png.count, addedAt: Date().timeIntervalSince1970, sha: sha))
+        var evicted: [String] = []
+        while stackItems.count > 1 && (stackItems.count > maxItems || stackTotal() > maxBytes) {
+            let old = stackItems.removeFirst()
+            stackRemoveFile(old); evicted.append(old.id)
+        }
+        stackSave()
+        var payload: [String: Any] = ["id": id, "count": stackItems.count, "bytes": stackTotal()]
+        if let first = evicted.first { payload["evicted"] = first; if evicted.count > 1 { payload["evictedAll"] = evicted } }
+        ok(payload)
+    case ("GET", "/v1/stack"):
+        let items: [[String: Any]] = stackItems.map { item in
+            ["id": item.id, "name": item.name, "bytes": item.bytes, "path": ((try? stackFile(item.id).path) ?? ""), "addedAt": item.addedAt]
+        }
+        ok(["count": stackItems.count, "bytes": stackTotal(), "items": items])
+    case ("GET", _) where route.hasPrefix("/v1/stack/file/") || route.hasPrefix("/v1/stack/path/"):
+        let id = String(route.split(separator: "/").last ?? "")
+        guard validStackID(id), stackItems.contains(where: { $0.id == id }) else { fail(404, "öğe bulunamadı"); return true }
+        let file = try stackFile(id)
+        if route.hasPrefix("/v1/stack/path/") { ok(["path": file.path]) }
+        else {
+            guard let data = try? Data(contentsOf: file) else { fail(404, "dosya yok"); return true }
+            requestResult(request, status: 200); rawResponse(fd, contentType: "image/png", body: data)
+        }
+    case ("POST", "/v1/stack/remove"):
+        guard let obj = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any], let id = obj["id"] as? String, validStackID(id) else { fail(400, "id geçersiz"); return true }
+        guard let idx = stackItems.firstIndex(where: { $0.id == id }) else { fail(404, "öğe bulunamadı"); return true }
+        stackRemoveFile(stackItems.remove(at: idx)); stackSave()
+        ok(["count": stackItems.count])
+    case ("POST", "/v1/stack/clear"):
+        stackItems.forEach(stackRemoveFile); stackItems = []; stackSave()
+        ok(["count": 0])
+    default:
+        fail(404, "bulunamadı")
+    }
+    return true
+}
+
 private func handle(_ fd: Int32, token: String) {
     var activeRequest: Request?
     do {
@@ -310,6 +449,7 @@ private func handle(_ fd: Int32, token: String) {
         }
         bridgeRequestCount += 1
         lastBridgePath = request.path
+        if try handleStack(fd, request, token: token) { return }
         guard allowRequest() else { throw BridgeError.rateLimited }
         if request.path == "/v1/diagnostics" {
             guard tokenMatches(request, token) else { throw BridgeError.unauthorized }
@@ -385,7 +525,10 @@ private func selfTest() -> Int32 {
 }
 
 private func runServer() throws {
-    let token = try createToken()
+    // Reuse the stored token: rotating it on every start silently breaks the
+    // userscript's saved pairing (GM storage keeps the old value).
+    let token: String
+    if let stored = readStoredToken() { token = stored } else { token = try createToken() }
     let fd = socket(AF_INET, SOCK_STREAM, 0)
     guard fd >= 0 else { throw BridgeError.badRequest("socket açılamadı") }
     defer { close(fd) }
@@ -416,6 +559,7 @@ private func runServer() throws {
 
 let arguments = CommandLine.arguments
 if let index = arguments.firstIndex(of: "--port"), index + 1 < arguments.count, let value = UInt16(arguments[index + 1]) { port = value }
+if let index = arguments.firstIndex(of: "--stack-dir"), index + 1 < arguments.count { stackDirOverride = arguments[index + 1] }
 if let index = arguments.firstIndex(of: "--token-file"), index + 1 < arguments.count { tokenFileOverride = arguments[index + 1] }
 if arguments.contains("--print-token") {
     guard let stored = readStoredToken() else { fputs("Koppy Bridge: token yok (köprü hiç başlatılmadı)\n", stderr); exit(1) }

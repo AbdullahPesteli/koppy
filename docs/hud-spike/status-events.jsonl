@@ -1,0 +1,11 @@
+{"event":"shown","frame":"{{3240, 16}, {56, 44}}","t":1793476405.7098851,"pid":16858,"active":"Hermes"}
+{"items":5,"event":"dragBegan","t":1793476459.852983}
+{"event":"dragEnded","t":1793476479.7089701,"x":3244.5,"op":0,"y":50.125}
+{"t":1793476479.8828831,"items":5,"event":"dragBegan"}
+{"event":"dragEnded","op":1,"t":1793476481.4025831,"x":1596.875,"y":1017.875}
+{"t":1793476487.4027739,"items":5,"event":"dragBegan"}
+{"event":"dragEnded","t":1793476491.2488,"x":3270.75,"op":0,"y":40.5}
+{"event":"dragBegan","items":5,"t":1793476507.612854}
+{"event":"dragEnded","op":1,"t":1793476508.0316329,"x":790,"y":1310}
+{"event":"click","ok":true,"t":1793476526.5035229,"pasteboardItems":5}
+{"event":"click","ok":true,"t":1793476559.2088761,"pasteboardItems":5}
