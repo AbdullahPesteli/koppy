@@ -45,6 +45,9 @@ async function boot(page, snap) {
     await page.evaluate(() => {
         const values = new Map();
         window.__reqs = [];
+        // K29: Koppy downloads fetch-first (page fetch) and only falls back to GM_xmlhttpRequest; count both as a download request.
+        const realFetch = window.fetch.bind(window);
+        window.fetch = (input, init) => { window.__reqs.push({ via: "fetch", url: String(input && input.url || input).slice(0, 160) }); return realFetch(input, init); };
         window.GM_getValue = (k, f) => values.has(k) ? values.get(k) : f;
         window.GM_setValue = (k, v) => values.set(k, v);
         window.GM_deleteValue = k => values.delete(k);
@@ -100,6 +103,8 @@ async function copyOn(page, selector) {
     await page.waitForTimeout(400);
     await page.keyboard.press("Meta+C");
     await page.waitForFunction(() => !!document.querySelector("#koppy-copy-toast"), null, { timeout: 15000 }).catch(() => {});
+    // K29: fetch-first downloads over the real network (not the instant node shim), so wait for the progress toast to settle (success or error) instead of a fixed 1.5 s.
+    await page.waitForFunction(() => { const t = document.querySelector("#koppy-copy-toast"); return !t || !/hazırlan|bekleniyor/i.test(t.innerText); }, null, { timeout: 25000 }).catch(() => {});
     await page.waitForTimeout(1500);
     const toast = await page.locator("#koppy-copy-toast").innerText({ timeout: 500 }).catch(() => "");
     const feedback = await page.locator("#koppy-copy-feedback").innerText({ timeout: 500 }).catch(() => "");
