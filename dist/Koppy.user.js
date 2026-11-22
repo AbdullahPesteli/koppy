@@ -38055,6 +38055,57 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         };
     }
 
+    // Page-origin CORS fetch first (no Tampermonkey cross-origin prompt); the
+    // privileged GM request is only the fallback when CORS/network fails.
+    function requestImageFetchFirst(url, gmRequest, options) {
+        const settings = options || {};
+        const fetchImpl = settings.fetchImpl;
+        const maxBytes = settings.maxBytes || MAX_IMAGE_BYTES;
+        const timeout = settings.timeout || REQUEST_TIMEOUT_MS;
+        const safeUrl = typeof url === "string" && !/^data:/i.test(url) ? normalizeCandidateUrl(url, "https://www.google.com/") : null;
+        if (!safeUrl || typeof fetchImpl !== "function") return requestImageWithGM(url, gmRequest, settings);
+        const controller = typeof AbortController === "function" ? new AbortController() : null;
+        let handle = null;
+        let aborted = false;
+        let timer = null;
+        const viaGM = () => {
+            if (aborted) return Promise.reject(new Error("Görsel indirme iptal edildi"));
+            handle = requestImageWithGM(url, gmRequest, settings);
+            const wait = setTimeout(() => { if (typeof settings.onPermissionWait === "function") settings.onPermissionWait(); }, settings.permissionWaitMs || 1500);
+            return handle.promise.then(r => { clearTimeout(wait); return r; }, e => { clearTimeout(wait); throw e; });
+        };
+        const promise = (async () => {
+            try {
+                timer = setTimeout(() => { if (controller) controller.abort(); }, timeout);
+                const response = await fetchImpl(safeUrl, { mode: "cors", credentials: "omit", redirect: "follow", signal: controller ? controller.signal : undefined });
+                if (!response || !response.ok) throw new Error("fetch HTTP " + (response && response.status));
+                const mime = String(response.headers.get("content-type") || "").split(";", 1)[0].toLowerCase();
+                if (!isCopyableDeclaredType(mime)) throw new Error("fetch non-image");
+                const declared = Number(response.headers.get("content-length") || 0);
+                if (declared > maxBytes) throw new Error("Görsel " + Math.round(maxBytes / 1024 / 1024) + " MB güvenlik sınırını aşıyor");
+                const body = await response.blob();
+                if (!body || !body.size) throw new Error("fetch empty");
+                if (body.size > maxBytes) throw new Error("Görsel " + Math.round(maxBytes / 1024 / 1024) + " MB güvenlik sınırını aşıyor");
+                if (typeof settings.onProgress === "function") settings.onProgress({ loaded: body.size, total: body.size, lengthComputable: true });
+                return { blob: body.type === mime ? body : new Blob([body], { type: mime }), finalUrl: response.url || safeUrl };
+            } catch (error) {
+                if (aborted) throw new Error("Görsel indirme iptal edildi");
+                if (error && /güvenlik sınırını/.test(error.message || "")) throw error;
+                return viaGM();
+            } finally {
+                clearTimeout(timer);
+            }
+        })();
+        return {
+            promise,
+            abort() {
+                aborted = true;
+                if (controller) controller.abort();
+                if (handle) handle.abort();
+            },
+        };
+    }
+
     function ascii(bytes, start, length) {
         return String.fromCharCode(...bytes.slice(start, start + length));
     }
@@ -38867,10 +38918,13 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             maxPixels: deps.maxPixels || MAX_IMAGE_PIXELS,
             maxDimension: deps.maxDimension || MAX_IMAGE_DIMENSION,
         }));
-        const requestImage = deps.requestImage || ((url, onProgress) => requestImageWithGM(url, deps.gmRequest, {
+        const requestImage = deps.requestImage || ((url, onProgress) => requestImageFetchFirst(url, deps.gmRequest, {
             maxBytes: deps.maxBytes || MAX_IMAGE_BYTES,
             timeout: deps.timeout || REQUEST_TIMEOUT_MS,
             onProgress,
+            fetchImpl: deps.fetch || (windowLike && windowLike.fetch ? windowLike.fetch.bind(windowLike) : null),
+            permissionWaitMs: deps.permissionWaitMs || 1500,
+            onPermissionWait: () => notify("Koppy: Tampermonkey izni bekleniyor — açılan sekmede 'Her zaman izin ver'", "progress"),
         }));
         let current = null;
         let activeCopy = null;
@@ -39528,6 +39582,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         prepareClipboardImage,
         probeRasterDimensions,
         requestImageWithGM,
+        requestImageFetchFirst,
         renderPdfToPng,
         resolveGoogleImage,
         resolveGoogleImageCandidates,

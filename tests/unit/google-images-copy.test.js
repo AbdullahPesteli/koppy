@@ -1015,3 +1015,36 @@ test("Gecko: cold Cmd+C is never silent — NotAllowed gives a retry toast and t
     assert.equal(second.status, "copied");
     assert.equal(h.writes.length, 1);
 });
+
+test("fetch-first: CORS fetch succeeds, GM is not called", async () => {
+    let gm = false;
+    const png = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    const fetchImpl = async () => ({ ok: true, status: 200, url: "https://upload.wikimedia.org/a.png", headers: { get: k => (k === "content-type" ? "image/png" : null) }, blob: async () => png });
+    const r = await Koppy.requestImageFetchFirst("https://upload.wikimedia.org/a.png", () => { gm = true; }, { fetchImpl }).promise;
+    assert.equal(gm, false);
+    assert.equal(r.blob.size, 3);
+});
+
+test("fetch-first: CORS failure falls back to GM", async () => {
+    let gm = false;
+    const fetchImpl = async () => { throw new TypeError("NetworkError"); };
+    const gmRequest = opts => {
+        gm = true;
+        setTimeout(() => opts.onload({ status: 200, responseHeaders: "content-type: image/png", finalUrl: opts.url, response: new Blob([new Uint8Array([1, 2])], { type: "image/png" }) }), 0);
+        return { abort() {} };
+    };
+    const r = await Koppy.requestImageFetchFirst("https://example.com/a.png", gmRequest, { fetchImpl }).promise;
+    assert.equal(gm, true);
+    assert.equal(r.blob.size, 2);
+});
+
+test("fetch-first: slow GM fallback shows the permission-wait toast", async () => {
+    let waited = false;
+    const fetchImpl = async () => { throw new TypeError("NetworkError"); };
+    const gmRequest = opts => {
+        setTimeout(() => opts.onload({ status: 200, responseHeaders: "content-type: image/png", finalUrl: opts.url, response: new Blob([new Uint8Array([1])], { type: "image/png" }) }), 60);
+        return { abort() {} };
+    };
+    await Koppy.requestImageFetchFirst("https://example.com/a.png", gmRequest, { fetchImpl, permissionWaitMs: 10, onPermissionWait: () => { waited = true; } }).promise;
+    assert.equal(waited, true);
+});
