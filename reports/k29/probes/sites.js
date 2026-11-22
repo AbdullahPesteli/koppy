@@ -9,10 +9,17 @@ module.exports=async function(script,which,n=3){
  const d=await L.setup(script);const rows=[];
  try{
   const site=SITES[which];
-  await d.newTab(site.url);await L.sleep(6000);
+  await d.newTab(site.url);for(let w=0;w<30;w++){await L.sleep(1500);const c=await d.exec(`return [...document.querySelectorAll(arguments[0])].filter(i=>{const r=i.getBoundingClientRect();return r.width>60&&r.height>60}).length`,[site.sel]).catch(()=>0);if(c>=4)break}await L.sleep(1500);
   const errs0=await d.exec(`window.__errs=[];window.addEventListener('error',e=>window.__errs.push(e.message));return 1`);
   const cnt=await d.exec(`return [...document.querySelectorAll(arguments[0])].filter(i=>{const r=i.getBoundingClientRect();return r.width>60&&r.height>60}).length`,[site.sel]);
-  rows.push({info:"candidates",cnt,title:await d.call("GET","/title")});
+
+  // TM asks once per script/domain for cross-origin permission (prompt tab). Grant "all domains, always" like a real user's first use.
+  {const e0=await d.exec(`const els=[...document.querySelectorAll(arguments[0])].filter(i=>{const r=i.getBoundingClientRect();return r.width>60&&r.height>60});const e=els[0];if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]`,[site.sel]);
+  if(e0){await d.call("POST","/actions",{actions:[{type:"pointer",id:"m",parameters:{pointerType:"mouse"},actions:[{type:"pointerMove",duration:50,x:Math.round(e0[0])-5,y:Math.round(e0[1])-5},{type:"pointerMove",duration:100,x:Math.round(e0[0]),y:Math.round(e0[1])}]}]});await L.sleep(1500);await d.press(["\uE03D","c"]);await L.sleep(4000);
+  const me=await d.call("GET","/window");
+  for(let k=0;k<3;k++){const h=await d.find("ask.html");if(!h)break;await d.exec(`const b=[...document.querySelectorAll('button')].find(b=>/Tüm alan adlarına her zaman izin ver/.test(b.innerText));if(b)b.click();return !!b`);await L.sleep(2500)}
+  await d.call("POST","/window",{handle:me});await L.sleep(1000)}}
+    rows.push({info:"candidates",cnt,title:await d.call("GET","/title")});
   for(let k=0;k<n;k++){
    const r={try:k+1};
    try{
@@ -25,7 +32,7 @@ module.exports=async function(script,which,n=3){
     // add editable sink
     await d.exec(`let ce=document.getElementById('__sink');if(!ce){ce=document.createElement('div');ce.id='__sink';ce.contentEditable='true';ce.style.cssText='position:fixed;left:0;bottom:0;width:50px;height:20px;z-index:2147483647;opacity:.01';document.documentElement.appendChild(ce)}window.__p=null;window.__toast=null;`);
     await d.press(["\uE03D","c"]);
-    let toast="";for(let i=0;i<20;i++){await L.sleep(500);toast=await d.exec(`const t=document.querySelector('#koppy-copy-toast');return t?t.innerText:''`);if(/Kopyalandı|kopyalandı|kopyalanamadı|hata|Hata/.test(toast))break}
+    let toast="";let retried=0;for(let i=0;i<90;i++){await L.sleep(500);toast=await d.exec(`const t=document.querySelector('#koppy-copy-toast');return t?t.innerText:''`);if(/tekrar bas/.test(toast)&&!retried){retried=1;r.retry=1;await d.press(["\uE03D","c"]);continue}if(/Kopyalandı|kopyalandı|kopyalanamadı|hata|Hata/.test(toast))break}
     r.toast=toast;
     await d.exec(`const ce=document.getElementById('__sink');ce.focus();document.addEventListener('paste',e=>{const cd=e.clipboardData;e.preventDefault();window.__p={files:[...cd.files].map(f=>f.type+':'+f.size),text:cd.getData('text/plain').slice(0,40)}},{once:true,capture:true})`);
     await d.press(["\uE03D","v"]);await L.sleep(800);

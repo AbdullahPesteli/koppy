@@ -965,3 +965,53 @@ test("a real Google result with only a thumbnail offers labelled preview fallbac
     assert.equal(result.isThumbnailFallback, true);
     assert.match(notices.at(-1).message, /Önizleme kopyalandı: 160×100/);
 });
+
+// K29: Gecko only accepts a clipboard.write() whose ClipboardItem value is a ready Blob
+// (or a Promise that settles inside the keydown's activation window).
+function geckoHarness(requestDelayMs) {
+    const dom = new JSDOM(`<!doctype html><body><img id="pic" width="320" height="200" src="https://upload.wikimedia.org/thumb.jpg"></body>`, { url: "https://en.wikipedia.org/wiki/Example" });
+    const document = dom.window.document;
+    const image = makeVisible(document.getElementById("pic"), 320, 200);
+    const toasts = [];
+    const writes = [];
+    class ClipboardItemMock { constructor(data) { this.data = data; } }
+    const controller = Koppy.createController({
+        document, window: dom.window, location: dom.window.location, gecko: true,
+        navigator: { clipboard: { async write(items) {
+            const v = items[0].data["image/png"];
+            if (!(v instanceof dom.window.Blob) && !(v instanceof Blob)) throw Object.assign(new Error("Clipboard write is not allowed."), { name: "NotAllowedError" });
+            writes.push(v);
+        } } },
+        ClipboardItem: ClipboardItemMock,
+        notify: (message, kind) => toasts.push(message + "|" + kind),
+        feedback: { start() {}, progress() {}, decoding() {}, complete() {}, fail() {} },
+        requestImage: url => ({ promise: new Promise(r => setTimeout(() => r({ blob: new Blob([url], { type: "image/png" }) }), requestDelayMs)), abort() {} }),
+        normalizeImage: async blob => ({ blob, width: 1600, height: 1000 }),
+    });
+    controller.start();
+    const hover = new dom.window.Event("pointermove", { bubbles: true, composed: true });
+    Object.defineProperties(hover, { clientX: { value: 100 }, clientY: { value: 80 } });
+    image.dispatchEvent(hover);
+    const press = () => controller.copyHoveredImage({ key: "c", metaKey: true, target: document.body, preventDefault() {}, stopImmediatePropagation() {} });
+    return { press, toasts, writes };
+}
+
+test("Gecko: hover warms the image so Cmd+C hands a ready Blob to clipboard.write", async () => {
+    const h = geckoHarness(20);
+    await new Promise(r => setTimeout(r, 400));
+    const result = await h.press();
+    assert.equal(result.status, "copied");
+    assert.equal(h.writes.length, 1);
+    assert.equal(h.writes[0].type, "image/png");
+});
+
+test("Gecko: cold Cmd+C is never silent — NotAllowed gives a retry toast and the next Cmd+C succeeds", async () => {
+    const h = geckoHarness(150);
+    const first = await h.press();
+    assert.equal(first.status, "failed");
+    assert.equal(first.reason, "gecko-retry");
+    assert.ok(h.toasts.some(t => /tekrar bas/.test(t)), h.toasts.join("\n"));
+    const second = await h.press();
+    assert.equal(second.status, "copied");
+    assert.equal(h.writes.length, 1);
+});
