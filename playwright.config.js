@@ -2,13 +2,17 @@ const { defineConfig } = require("@playwright/test");
 
 module.exports = defineConfig({
     testDir: "./tests/e2e",
+    // gecko-copy.spec.js runs only in the firefox project (K29); the rest stay on Chrome.
+    projects: [
+        { name: "chrome", testIgnore: /gecko-copy\.spec\.js/, use: { channel: "chrome" } },
+        { name: "firefox", testMatch: /gecko-copy\.spec\.js/, use: { browserName: "firefox", permissions: [], launchOptions: process.env.KOPPY_FIREFOX ? { executablePath: process.env.KOPPY_FIREFOX } : {} } },
+    ],
     timeout: 30000,
     fullyParallel: false,
     workers: 1,
     reporter: "list",
     use: {
         headless: true,
-        channel: "chrome",
         permissions: ["clipboard-read", "clipboard-write"],
         screenshot: "only-on-failure",
         launchOptions: {

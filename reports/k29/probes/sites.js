@@ -18,7 +18,7 @@ module.exports=async function(script,which,n=3){
   if(e0){await d.call("POST","/actions",{actions:[{type:"pointer",id:"m",parameters:{pointerType:"mouse"},actions:[{type:"pointerMove",duration:50,x:Math.round(e0[0])-5,y:Math.round(e0[1])-5},{type:"pointerMove",duration:100,x:Math.round(e0[0]),y:Math.round(e0[1])}]}]});await L.sleep(1500);await d.press(["\uE03D","c"]);await L.sleep(4000);
   const me=await d.call("GET","/window");
   for(let k=0;k<3;k++){const h=await d.find("ask.html");if(!h)break;await d.exec(`const b=[...document.querySelectorAll('button')].find(b=>/Tüm alan adlarına her zaman izin ver/.test(b.innerText));if(b)b.click();return !!b`);await L.sleep(2500)}
-  await d.call("POST","/window",{handle:me});await L.sleep(1000)}}
+  await d.call("POST","/window",{handle:me});await L.sleep(25000)}}
     rows.push({info:"candidates",cnt,title:await d.call("GET","/title")});
   for(let k=0;k<n;k++){
    const r={try:k+1};
