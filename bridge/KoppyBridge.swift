@@ -525,7 +525,10 @@ private func selfTest() -> Int32 {
 }
 
 private func runServer() throws {
-    let token = try createToken()
+    // Reuse the stored token: rotating it on every start silently breaks the
+    // userscript's saved pairing (GM storage keeps the old value).
+    let token: String
+    if let stored = readStoredToken() { token = stored } else { token = try createToken() }
     let fd = socket(AF_INET, SOCK_STREAM, 0)
     guard fd >= 0 else { throw BridgeError.badRequest("socket açılamadı") }
     defer { close(fd) }

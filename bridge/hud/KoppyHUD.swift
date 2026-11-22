@@ -250,7 +250,9 @@ panel.hasShadow = true
 panel.hidesOnDeactivate = false
 pill = PillView(frame: NSRect(x: 0, y: 0, width: pillW, height: pillH))
 panel.contentView = pill
-log("started", ["pid": ProcessInfo.processInfo.processIdentifier, "port": port])
+log("started", ["pid": ProcessInfo.processInfo.processIdentifier, "port": port,
+        "frame": "\(panel.frame.origin.x),\(panel.frame.origin.y),\(panel.frame.width),\(panel.frame.height)",
+        "screens": NSScreen.screens.map { "\($0.frame.origin.x),\($0.frame.origin.y),\($0.frame.width),\($0.frame.height)" }.joined(separator: "|")])
 refresh()
 Timer.scheduledTimer(withTimeInterval: pollSeconds, repeats: true) { _ in refresh() }
 app.run()
