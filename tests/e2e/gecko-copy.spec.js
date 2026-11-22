@@ -102,3 +102,36 @@ test("Gecko: hover then Cmd+C puts a PNG on the clipboard or says to press again
     expect(pasted.items, "pasted items " + JSON.stringify(pasted)).toContain("file:image/png");
     expect(errors).toEqual([]);
 });
+
+// K31: hover warm-up must be silent; the indicator exists only after Cmd+C and must not drift on scroll.
+const visibleIndicators = page => page.evaluate(() => [...document.querySelectorAll("#koppy-copy-feedback, .koppy-copy-source-outline")].filter(e => getComputedStyle(e).display !== "none").length);
+
+test("K31: hover alone (no key) shows no Koppy indicator, even after the warm-up finishes", async ({ page }) => {
+    await arm(page, fs.readFileSync(distPath, "utf8"));
+    await page.hover("#wiki-image");
+    for (let i = 0; i < 6; i++) { await page.waitForTimeout(500); expect(await visibleIndicators(page), "indicator during hover " + i).toBe(0); }
+    await page.waitForTimeout(DELAY_MS);
+    expect(await visibleIndicators(page), "indicator after warm-up").toBe(0);
+    await page.mouse.move(5, 5);
+    await page.hover("#wiki-image");
+    await page.waitForTimeout(1000);
+    expect(await visibleIndicators(page)).toBe(0);
+});
+
+test("K31: Cmd+C after warm-up shows Kopyalandı directly; scrolling keeps indicator aligned to the image or hidden", async ({ page }) => {
+    await arm(page, fs.readFileSync(distPath, "utf8"));
+    await page.evaluate(() => { document.body.style.minHeight = "3000px"; });
+    await page.hover("#wiki-image");
+    await page.waitForTimeout(DELAY_MS + 1500);
+    await page.keyboard.press("Meta+C");
+    await expect(page.locator("#koppy-copy-feedback .koppy-copy-feedback-label")).toContainText(/Kopyalandı/, { timeout: 8000 });
+    await page.evaluate(() => window.scrollBy(0, 300));
+    await page.waitForTimeout(150);
+    const res = await page.evaluate(() => {
+        const root = document.getElementById("koppy-copy-feedback");
+        const img = document.getElementById("wiki-image").getBoundingClientRect();
+        const r = root.getBoundingClientRect();
+        return { hidden: getComputedStyle(root).display === "none", dy: Math.abs((r.top + 4) - img.bottom), dx: Math.abs(r.left - img.left) };
+    });
+    expect(res.hidden || (res.dy <= 6 && res.dx <= 6), JSON.stringify(res)).toBe(true);
+});

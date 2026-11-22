@@ -1100,6 +1100,10 @@
             return source;
         }
 
+        let activeSource = null;
+        let activeKind = "progress";
+        let listening = false;
+
         function ensure() {
             if (!doc || !doc.documentElement) return null;
             if (indicator) return indicator;
@@ -1185,10 +1189,36 @@
             return item;
         }
 
+        function hide() {
+            clearTimeout(timer);
+            if (!indicator) return;
+            indicator.root.style.display = "none";
+            indicator.stackChip.style.display = "none";
+            indicator.sourceOutline.style.display = "none";
+            activeSource = null;
+        }
+
+        // K31: keep the indicator glued to its source on scroll/resize, hide if the source left the view.
+        function reposition() {
+            if (!indicator || !activeSource || indicator.root.style.display === "none") return;
+            const rect = visibleRect(preferredTarget(activeSource));
+            const vh = Number(win && win.innerHeight || 0);
+            if (!rect || rect.bottom < 0 || (vh && rect.top > vh) || !place(activeSource, activeKind)) hide();
+        }
+
         function show(element, label, percent, kind) {
             const item = place(element, kind);
             if (!item) return;
             clearTimeout(timer);
+            activeSource = element;
+            activeKind = kind;
+            if (!listening && win && typeof win.addEventListener === "function") {
+                listening = true;
+                win.addEventListener("scroll", reposition, true);
+                win.addEventListener("resize", reposition, true);
+            }
+            // A stuck "preparing" state must never linger: auto-close after 8 s.
+            if (kind === "progress") timer = setTimeout(hide, 8000);
             item.label.textContent = label;
             item.stackChip.style.display = "none";
             item.stackChip.style.opacity = "0";
@@ -1653,11 +1683,13 @@
         const isGecko = deps.gecko !== undefined ? Boolean(deps.gecko) : Boolean(navigatorLike && /\bGecko\/\d/.test(String(navigatorLike.userAgent || "")) && /Firefox\//.test(String(navigatorLike.userAgent || "")));
         let readyCache = null; // { signature, prepared }
 
+        const SILENT_FEEDBACK = { start() {}, progress() {}, decoding() {}, complete() {}, fail() {} };
+
         function warmCurrent(target) {
             if (!isGecko || !target || !target.candidates.length || target.warm) return;
             if (readyCache && readyCache.signature === target.signature) return;
             const state = { element: target.element, candidates: target.candidates.slice(), candidate: target.candidate, activeRequest: null, cancelled: false };
-            const promise = prepareFromCandidates(state).then(prepared => {
+            const promise = prepareFromCandidates(state, SILENT_FEEDBACK).then(prepared => {
                 if (!state.cancelled || target.warm && target.warm.pinned) readyCache = { signature: target.signature, prepared };
                 return prepared;
             });
@@ -1931,7 +1963,9 @@
             else if (!pointerInsideCurrent()) cancelCurrent();
         }
 
-        async function prepareFromCandidates(state) {
+        async function prepareFromCandidates(state, fb) {
+            // K31: warm-up passes SILENT_FEEDBACK so hover never opens/moves the indicator.
+            fb = fb || feedback;
             let lastError = null;
             for (const candidate of state.candidates) {
                 if (state.cancelled) throw new Error("Görsel hazırlama iptal edildi");
@@ -1939,13 +1973,13 @@
                     diagnostic("candidate_attempt", { candidateSource: candidate.source || "unknown", candidateKind: candidate.isThumbnailFallback ? "thumbnail" : "primary" });
                     const request = requestImage(candidate.url, progress => {
                         if (!progress || !progress.lengthComputable || !progress.total) return;
-                        feedback.progress(state.element, Number(progress.loaded || 0) / Number(progress.total));
+                        fb.progress(state.element, Number(progress.loaded || 0) / Number(progress.total));
                     });
                     state.activeRequest = request;
                     const downloaded = await request.promise;
                     state.activeRequest = null;
                     if (state.cancelled) throw new Error("Görsel hazırlama iptal edildi");
-                    feedback.decoding(state.element);
+                    fb.decoding(state.element);
                     const prepared = await normalizeImage(downloaded.blob);
                     if (state.cancelled) throw new Error("Görsel hazırlama iptal edildi");
                     diagnostic("candidate_prepared", { candidateSource: candidate.source || "unknown", mime: downloaded.blob && downloaded.blob.type || "unknown", width: prepared.width, height: prepared.height, totalBytes: prepared.blob && prepared.blob.size || 0 });
