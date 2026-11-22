@@ -38696,203 +38696,114 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         };
     }
 
-    function createStackCursorCollector(documentLike, windowLike, options) {
+    // Minimal persistence for the stack: one IndexedDB object store holding
+    // {seq, blob, ...metadata}. Blobs are structured-cloneable, so the real PNG
+    // bytes survive reloads and tab closes within the same origin.
+    function createIndexedDbStack(indexedDBLike, name) {
+        if (!indexedDBLike || typeof indexedDBLike.open !== "function") return null;
+        const STORE = "items";
+        let dbPromise = null;
+        function open() {
+            if (dbPromise) return dbPromise;
+            dbPromise = new Promise((resolve, reject) => {
+                const request = indexedDBLike.open(name || "koppy-stack", 1);
+                request.onupgradeneeded = () => {
+                    const db = request.result;
+                    if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "seq" });
+                };
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error || new Error("IndexedDB açılamadı"));
+            });
+            dbPromise.catch(() => { dbPromise = null; });
+            return dbPromise;
+        }
+        return {
+            async load() {
+                const db = await open();
+                return new Promise((resolve, reject) => {
+                    const request = db.transaction(STORE, "readonly").objectStore(STORE).getAll();
+                    request.onsuccess = () => resolve((request.result || []).sort((x, y) => x.seq - y.seq));
+                    request.onerror = () => reject(request.error);
+                });
+            },
+            async replace(items) {
+                const db = await open();
+                return new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE, "readwrite");
+                    const store = tx.objectStore(STORE);
+                    store.clear();
+                    items.forEach((item, seq) => store.put(Object.assign({}, item, { seq })));
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error);
+                    tx.onabort = () => reject(tx.error || new Error("IndexedDB yazımı iptal edildi"));
+                });
+            },
+        };
+    }
+
+    // The only on-page surface: a small fixed "▣ N" badge, visible for N >= 2.
+    // Click writes everything to the clipboard; right click clears the list.
+    function createStackBadge(documentLike, options) {
         const doc = documentLike;
-        const win = windowLike || (doc && doc.defaultView);
         const onAccept = options && options.onAccept;
+        const onClear = options && options.onClear;
         let root;
         let label;
-        let companion = null;
-        let lastPointer = null;
-        let mode = "follow";
-        let visibleCount = 0;
-        let pointerOver = false;
-        let hoverTimer;
-        let selectionTimer;
-
-        function reducedMotion() {
-            return Boolean(win && typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches);
-        }
+        let count = 0;
+        let ackTimer;
 
         function ensure() {
             if (root || !doc || !doc.documentElement) return root;
             root = doc.createElement("button");
             root.type = "button";
             root.id = "koppy-stack-cursor";
-            root.setAttribute("aria-label", "Son kopyaları hazırla");
-            root.title = "Yaklaşınca sabitlenir · tıkla: son kopyaları seç";
             Object.assign(root.style, {
-                position: "fixed", display: "none", left: "0", top: "0", zIndex: "2147483647", pointerEvents: "none",
-                minWidth: "44px", minHeight: "36px", padding: "0 10px", borderRadius: "999px", border: "1px solid rgba(124,156,255,.72)",
+                position: "fixed", display: "none", right: "16px", bottom: "16px", zIndex: "2147483647",
+                minWidth: "44px", minHeight: "32px", padding: "0 10px", borderRadius: "999px", border: "1px solid rgba(124,156,255,.72)",
                 color: "#eff3ff", background: "rgba(38,53,87,.94)", boxShadow: "0 5px 16px rgba(0,0,0,.25)",
-                font: "700 11px/1 -apple-system, BlinkMacSystemFont, sans-serif", whiteSpace: "nowrap", cursor: "default",
-                transform: "translate(-50%, -50%) scale(.92)", opacity: "0", transition: "left 105ms cubic-bezier(.2,.8,.2,1), top 105ms cubic-bezier(.2,.8,.2,1), opacity 160ms ease, transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease",
+                font: "700 11px/1 -apple-system, BlinkMacSystemFont, sans-serif", whiteSpace: "nowrap", cursor: "pointer",
             });
             label = doc.createElement("span");
             root.appendChild(label);
-            root.addEventListener("pointerenter", () => {
-                pointerOver = true;
-                beginCaptureIntent();
-            });
-            root.addEventListener("pointerleave", event => {
-                pointerOver = false;
-                clearTimeout(hoverTimer);
-                hoverTimer = null;
-                // A candidate or captured badge must never strand itself at its
-                // old world position. Leaving it immediately resumes follow.
-                releaseToFollow({ x: event.clientX, y: event.clientY });
-            });
+            root.title = "Tıkla: hepsini panoya yaz · sağ tık: temizle";
             root.addEventListener("click", event => {
-                if (mode !== "capture" || !visibleCount || typeof onAccept !== "function") return;
                 event.preventDefault();
-                onAccept(visibleCount);
-                acknowledgeSelection();
+                if (typeof onAccept === "function") onAccept(count);
+            });
+            root.addEventListener("contextmenu", event => {
+                event.preventDefault();
+                if (typeof onClear === "function") onClear();
             });
             doc.documentElement.appendChild(root);
             return root;
         }
 
-        function place(point) {
-            const item = ensure();
-            if (!item || !point) return null;
-            item.style.left = Math.round(point.x) + "px";
-            item.style.top = Math.round(point.y) + "px";
-            return item;
-        }
-
-        function updateVisual() {
+        function render() {
             if (!root) return;
-            const captured = mode === "capture";
-            const approaching = mode === "approach";
-            root.style.pointerEvents = captured || approaching ? "auto" : "none";
-            root.style.cursor = captured ? "pointer" : "default";
-            root.style.transform = "translate(-50%, -50%) scale(" + (captured ? (pointerOver ? "1.1" : "1") : approaching ? ".96" : ".92") + ")";
-            root.style.borderColor = captured ? (pointerOver ? "rgba(221,229,255,1)" : "rgba(173,194,255,.98)") : approaching ? "rgba(147,174,255,.9)" : "rgba(124,156,255,.72)";
-            root.style.background = captured && pointerOver ? "rgba(66,91,149,.98)" : "rgba(38,53,87,.94)";
-            root.style.boxShadow = captured ? "0 0 0 " + (pointerOver ? "7" : "5") + "px rgba(124,156,255,.17), 0 7px 20px rgba(0,0,0,.30)" : approaching ? "0 0 0 3px rgba(124,156,255,.11), 0 5px 16px rgba(0,0,0,.25)" : "0 5px 16px rgba(0,0,0,.25)";
-        }
-
-        function show(pointer, count) {
-            if (!pointer || Number(count) < 2) return hide();
-            const item = ensure();
-            if (!item) return;
-            visibleCount = Number(count) || 0;
-            if (!selectionTimer) label.textContent = "▣ " + visibleCount;
-            item.setAttribute("aria-label", visibleCount + " son kopyayı seç");
-            if (!companion) companion = { x: Number(pointer.x) + 34, y: Number(pointer.y) + 28 };
-            place(companion);
-            item.style.display = "block";
-            item.style.opacity = "1";
-            updateVisual();
-        }
-
-        function hide() {
-            if (!root) return;
-            root.style.display = "none";
-            root.style.opacity = "0";
-            companion = null;
-            lastPointer = null;
-            visibleCount = 0;
-            mode = "follow";
-            pointerOver = false;
-            clearTimeout(hoverTimer);
-            hoverTimer = null;
-            clearTimeout(selectionTimer);
-            selectionTimer = null;
-        }
-
-        function movingToward(pointer) {
-            if (!lastPointer || !companion) return false;
-            const velocityX = Number(pointer.x) - Number(lastPointer.x);
-            const velocityY = Number(pointer.y) - Number(lastPointer.y);
-            const toBadgeX = companion.x - Number(pointer.x);
-            const toBadgeY = companion.y - Number(pointer.y);
-            const speed = Math.hypot(velocityX, velocityY);
-            const distance = Math.hypot(toBadgeX, toBadgeY);
-            const previousDistance = Math.hypot(companion.x - Number(lastPointer.x), companion.y - Number(lastPointer.y));
-            // The user may land directly on the badge, where the direction vector
-            // becomes zero. A closing distance is still an intentional catch.
-            if (distance < 54 && previousDistance > distance + .5) return true;
-            if (speed < 1.5 || distance > 150) return false;
-            return velocityX * toBadgeX + velocityY * toBadgeY > speed * distance * .32;
-        }
-
-        function movingAway(pointer) {
-            if (!lastPointer || !companion) return false;
-            const velocityX = Number(pointer.x) - Number(lastPointer.x);
-            const velocityY = Number(pointer.y) - Number(lastPointer.y);
-            const toBadgeX = companion.x - Number(pointer.x);
-            const toBadgeY = companion.y - Number(pointer.y);
-            const speed = Math.hypot(velocityX, velocityY);
-            const distance = Math.hypot(toBadgeX, toBadgeY);
-            return speed > 1.5 && distance > 58 && velocityX * toBadgeX + velocityY * toBadgeY < 0;
-        }
-
-        function beginCaptureIntent() {
-            if (mode !== "approach" || !pointerOver || hoverTimer) return;
-            hoverTimer = setTimeout(() => {
-                hoverTimer = null;
-                if (mode !== "approach" || !pointerOver) return;
-                mode = "capture";
-                updateVisual();
-            }, reducedMotion() ? 0 : 110);
-        }
-
-        function releaseToFollow(pointer) {
-            if (!companion || !pointer) return;
-            mode = "follow";
-            pointerOver = false;
-            clearTimeout(hoverTimer);
-            hoverTimer = null;
-            const nextPointer = { x: Number(pointer.x) || 0, y: Number(pointer.y) || 0 };
-            // Snap the virtual spring near the exit point. The next document
-            // pointermove continues the companion motion without a dead zone.
-            companion.x = nextPointer.x + 34;
-            companion.y = nextPointer.y + 28;
-            lastPointer = nextPointer;
-            place(companion);
-            updateVisual();
-        }
-
-        function acknowledgeSelection() {
-            if (!root || !label) return;
-            clearTimeout(selectionTimer);
-            label.textContent = "✓ " + visibleCount;
-            root.style.background = "rgba(31,112,73,.98)";
-            selectionTimer = setTimeout(() => {
-                selectionTimer = null;
-                if (!label) return;
-                label.textContent = "▣ " + visibleCount;
-                updateVisual();
-            }, reducedMotion() ? 0 : 850);
-        }
-
-        function move(pointer, state) {
-            if (!state || Number(state.count) < 2) return hide();
-            show(pointer, state.count);
-            if (!root || !companion) return;
-            const nextPointer = { x: Number(pointer.x) || 0, y: Number(pointer.y) || 0 };
-            const distance = Math.hypot(companion.x - nextPointer.x, companion.y - nextPointer.y);
-            if (mode === "follow" && movingToward(nextPointer)) mode = "approach";
-            else if (mode === "approach" && !pointerOver && (distance > 118 || movingAway(nextPointer))) releaseToFollow(nextPointer);
-            if (mode === "follow") {
-                const target = { x: nextPointer.x + 34, y: nextPointer.y + 28 };
-                const strength = reducedMotion() ? 1 : .42;
-                companion.x += (target.x - companion.x) * strength;
-                companion.y += (target.y - companion.y) * strength;
-            }
-            place(companion);
-            updateVisual();
-            lastPointer = nextPointer;
+            label.textContent = "▣ " + count;
+            root.setAttribute("aria-label", count + " görseli panoya yaz");
+            root.style.background = "rgba(38,53,87,.94)";
         }
 
         return {
-            show,
-            hide,
-            move,
-            capture() {
-                mode = "capture";
-                updateVisual();
+            // Visible only for N >= 2; with one image it must not exist on screen.
+            sync(next) {
+                count = Math.max(0, Number(next) || 0);
+                if (count < 2) {
+                    if (root) root.style.display = "none";
+                    return;
+                }
+                const item = ensure();
+                if (!item) return;
+                if (!ackTimer) render();
+                item.style.display = "block";
+            },
+            acknowledge() {
+                if (!root) return;
+                clearTimeout(ackTimer);
+                label.textContent = "✓ " + count;
+                root.style.background = "rgba(31,112,73,.98)";
+                ackTimer = setTimeout(() => { ackTimer = null; render(); }, 850);
             },
         };
     }
@@ -38908,6 +38819,58 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         const downloaded = await request.promise;
         const prepared = await settings.normalizeImage(downloaded.blob);
         return prepared.blob;
+    }
+
+    // K21: best-effort mirror of every successful copy into the bridge's
+    // shared stack (POST /v1/stack/add). Never throws to the caller; any failure
+    // rejects with a short errorKind so the controller can log one quiet line.
+    const STACK_BRIDGE_URL = "http://127.0.0.1:47651";
+    const STACK_TOKEN_KEY = "koppy.bridgeToken";
+    function createStackPush(settings) {
+        const cfg = settings || {};
+        const bridgeUrl = cfg.bridgeUrl || STACK_BRIDGE_URL;
+        function http() {
+            if (cfg.httpRequest !== undefined) return cfg.httpRequest;
+            return typeof GM_xmlhttpRequest === "function" ? GM_xmlhttpRequest : null;
+        }
+        async function token() {
+            try {
+                if (typeof cfg.getToken === "function") return String(await cfg.getToken() || "").trim();
+                if (typeof GM_getValue === "function") return String(await GM_getValue(STACK_TOKEN_KEY, "") || "").trim();
+            } catch (_) { /* no token */ }
+            return "";
+        }
+        return async function push(blob, name) {
+            const request = http();
+            if (typeof request !== "function") return { skipped: "no-http" };
+            const secret = await token();
+            if (!secret) return { skipped: "no-token" };
+            const mime = blob && blob.type === "image/jpeg" ? "image/jpeg" : "image/png";
+            const safeName = String(name || "koppy.png").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
+            return new Promise((resolve, reject) => {
+                let done = false;
+                const fail = kind => { if (!done) { done = true; reject(Object.assign(new Error(kind), { errorKind: kind })); } };
+                try {
+                    request({
+                        method: "POST", url: bridgeUrl + "/v1/stack/add", data: blob, anonymous: true, timeout: cfg.timeout || 15000,
+                        headers: { "Content-Type": mime, "X-Koppy-Token": secret, "X-Koppy-Name": safeName },
+                        onload(response) {
+                            if (done) return;
+                            const status = Number(response && response.status);
+                            if (status === 401) return fail("unauthorized");
+                            if (status !== 200) return fail("http-" + status);
+                            let body = null;
+                            try { body = JSON.parse(response.responseText); } catch (_) { return fail("bad-response"); }
+                            done = true;
+                            resolve({ pushed: true, count: body && body.count, evicted: body && body.evicted || null, duplicate: Boolean(body && body.duplicate) });
+                        },
+                        onerror() { fail("unreachable"); },
+                        ontimeout() { fail("timeout"); },
+                        onabort() { fail("aborted"); },
+                    });
+                } catch (_) { fail("unreachable"); }
+            });
+        };
     }
 
     function createController(dependencies) {
@@ -38969,7 +38932,17 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             delivering: false,
             listeners: new Set(),
         };
-        const stackCursor = createStackCursorCollector(documentLike, windowLike, { onAccept: acceptStack });
+        const stackStore = deps.stackStore !== undefined
+            ? deps.stackStore
+            : createIndexedDbStack(windowLike && windowLike.indexedDB, "koppy-stack");
+        const stackBadge = createStackBadge(documentLike, { onAccept: () => acceptStack(), onClear: () => clearStack() });
+        let persistQueue = Promise.resolve();
+        const stackPush = deps.stackPush !== undefined ? deps.stackPush : createStackPush({
+            httpRequest: deps.httpRequest, getToken: deps.getToken, bridgeUrl: deps.bridgeUrl,
+        });
+        let pushSeq = 0;
+        let undoSnapshot = null;
+        let ready = Promise.resolve(false);
 
         function stackState() {
             return {
@@ -38987,8 +38960,57 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             };
         }
 
+        function persistStack() {
+            if (!stackStore) return persistQueue;
+            const snapshot = stack.items.map(item => Object.assign({}, item));
+            persistQueue = persistQueue.then(() => stackStore.replace(snapshot)).catch(cause => {
+                diagnostic("stack_persist_failed", { errorKind: errorKind(cause) });
+            });
+            return persistQueue;
+        }
+
+        function restoreStack() {
+            if (!stackStore) return ready;
+            ready = stackStore.load().then(saved => {
+                // Anything collected while loading stays newest.
+                const live = stack.items;
+                const merged = [];
+                saved.concat(live).forEach(item => {
+                    if (!item || !item.blob || merged.some(known => known.fingerprint === item.fingerprint)) return;
+                    merged.push({ blob: item.blob, bytes: item.bytes, width: item.width, height: item.height, source: item.source, fingerprint: item.fingerprint, isThumbnailFallback: Boolean(item.isThumbnailFallback) });
+                });
+                while (merged.length > MAX_STACK_ITEMS) merged.shift();
+                stack.items = merged;
+                stack.bytes = merged.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
+                diagnostic("stack_restored", { imageCount: merged.length, totalBytes: stack.bytes });
+                emitStackChange();
+                return true;
+            }).catch(cause => {
+                diagnostic("stack_restore_failed", { errorKind: errorKind(cause) });
+                return false;
+            });
+            return ready;
+        }
+
+        function snapshotForUndo() {
+            undoSnapshot = { items: stack.items.slice(), bytes: stack.bytes };
+        }
+
+        function undoStack() {
+            if (!undoSnapshot) return { undone: false, state: stackState() };
+            stack.items = undoSnapshot.items;
+            stack.bytes = undoSnapshot.bytes;
+            undoSnapshot = null;
+            stack.accepted = false;
+            stack.delivering = false;
+            diagnostic("stack_undone", { imageCount: stack.items.length, totalBytes: stack.bytes });
+            persistStack();
+            return { undone: true, state: emitStackChange() };
+        }
+
         function emitStackChange() {
             const state = stackState();
+            stackBadge.sync(state.count);
             stack.listeners.forEach(listener => {
                 try { listener(state); } catch (_) {}
             });
@@ -38999,12 +39021,13 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             // Blob references are the only retained resources. Dropping the array
             // releases them for garbage collection and deliberately leaves macOS'
             // existing clipboard untouched.
+            if (stack.items.length) snapshotForUndo();
             stack.items = [];
             stack.bytes = 0;
             stack.accepted = false;
             stack.delivering = false;
-            stackCursor.hide();
             diagnostic("stack_cleared", { imageCount: 0, totalBytes: 0 });
+            persistStack();
             return emitStackChange();
         }
 
@@ -39022,11 +39045,16 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 return { added: false, reason: "duplicate", state: stackState() };
             }
             let evicted = 0;
+            let evictedBy = null;
+            const before = { items: stack.items.slice(), bytes: stack.bytes };
             while (stack.items.length && (stack.items.length >= MAX_STACK_ITEMS || stack.bytes + bytes > MAX_STACK_BYTES)) {
+                evictedBy = stack.items.length >= MAX_STACK_ITEMS ? "count" : "bytes";
                 const oldest = stack.items.shift();
                 stack.bytes -= Number(oldest && oldest.bytes) || 0;
                 evicted += 1;
             }
+            // Eviction is never silent: one line says so, and ⌘Z restores.
+            undoSnapshot = evicted ? before : null;
             stack.items.push({
                 blob,
                 bytes,
@@ -39040,16 +39068,37 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             stack.accepted = false;
             stack.delivering = false;
             diagnostic("stack_added", { imageCount: stack.items.length, totalBytes: stack.bytes, width: prepared.width, height: prepared.height, candidateSource: prepared.source || "unknown" });
-            return { added: true, evicted, state: emitStackChange() };
+            persistStack();
+            return { added: true, evicted, evictedBy, previous: before, state: emitStackChange() };
+        }
+
+        function blobOf(prepared) { return prepared && prepared.blob; }
+
+        // Fire-and-forget: the copy flow never awaits the bridge.
+        function mirrorToBridge(blob, stacked) {
+            if (typeof stackPush !== "function" || !blob) return;
+            pushSeq += 1;
+            let outcome;
+            try { outcome = Promise.resolve(stackPush(blob, "koppy-" + Date.now().toString(36) + "-" + pushSeq + ".png")); }
+            catch (_) { outcome = Promise.reject({ errorKind: "unknown" }); }
+            outcome.then(result => {
+                if (!result || result.skipped) return;
+                diagnostic("stack_push_ok", { outcome: result.duplicate ? "duplicate" : "added", imageCount: result.count });
+                if (result.evicted && !stacked.evicted) {
+                    if (!undoSnapshot && stacked.previous) undoSnapshot = stacked.previous;
+                    notify("en eski görsel çıkarıldı (sınır " + MAX_STACK_ITEMS + ") · ⌘Z geri al", "progress");
+                }
+            }, cause => {
+                diagnostic("stack_push_failed", { errorKind: String(cause && cause.errorKind || "unknown") });
+            });
         }
 
         function acceptStack() {
             if (stack.items.length < 2) return stackState();
             diagnostic("stack_delivery_start", { imageCount: stack.items.length, totalBytes: stack.bytes });
-            stackCursor.capture();
             if (typeof deps.onRecentCopiesAccepted !== "function") {
                 diagnostic("stack_delivery_failed", { imageCount: stack.items.length, errorKind: "bridge-missing", errorCode: "bridge-unavailable" });
-                notify("Koppy Bridge: yerel pano yardımcısı kurulu değil", "error");
+                notify("Tarayıcı panoya tek görsel yazabilir; çoklu yapıştırma için Koppy Bridge gerekli", "error");
                 return stackState();
             }
             let output;
@@ -39066,6 +39115,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 stack.delivering = false;
                 const state = emitStackChange();
                 notify(state.count + " görsel panoda · tek ⌘V ile yapıştır", "success");
+                stackBadge.acknowledge();
                 diagnostic("stack_delivery_complete", { imageCount: state.count, totalBytes: stack.bytes });
                 return state;
             }
@@ -39079,6 +39129,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 const state = emitStackChange();
                 const count = Number(result && result.count) || state.count;
                 notify(count + " görsel panoda · tek ⌘V ile yapıştır", "success");
+                stackBadge.acknowledge();
                 diagnostic("stack_delivery_complete", { imageCount: count, totalBytes: stack.bytes });
                 return state;
             }).catch(cause => {
@@ -39378,7 +39429,6 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
 
         function onPointerMove(event) {
             lastPointer = { x: event.clientX, y: event.clientY };
-            stackCursor.move(lastPointer, stackState());
             const image = imageAtPointer(event);
             if (image) {
                 setHoveredImage(image, false);
@@ -39485,14 +39535,17 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 ]));
                 const [prepared] = await Promise.all([preparedPromise, writePromise]);
                 const stacked = addToStack(prepared);
+                if (stacked.added) mirrorToBridge(blobOf(prepared), stacked);
                 // Normal Cmd+C remains visually and behaviorally a normal copy.
                 // The only passive affordance is the calm two-or-more Copies badge.
                 feedback.complete(copyState.element, prepared.width, prepared.height, prepared.isThumbnailFallback, null);
-                if (stacked.added && stacked.state.count >= 2) stackCursor.show(lastPointer, stacked.state.count);
                 let message = (prepared.isThumbnailFallback ? "Önizleme kopyalandı: " : "Kopyalandı: ") + prepared.width + "×" + prepared.height;
                 if (stacked.reason === "byte-limit") message += " · Son Kopyalar'a sığmadı";
                 if (stacked.reason === "duplicate") message += " · Son Kopyalar'da zaten var";
                 notify(message, stacked.reason ? "progress" : "success");
+                if (stacked.evicted) {
+                    notify("en eski görsel çıkarıldı (sınır " + (stacked.evictedBy === "bytes" ? "150 MB" : MAX_STACK_ITEMS) + ") · ⌘Z geri al", "progress");
+                }
                 diagnostic("copy_complete", { flowId: copyFlowId, width: prepared.width, height: prepared.height, totalBytes: prepared.blob && prepared.blob.size || 0, candidateSource: prepared.source || "unknown" });
                 return {
                     status: "copied",
@@ -39530,8 +39583,22 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         }
 
         function onKeyDown(event) {
+            if (isUndoGesture(event) && undoSnapshot) {
+                event.preventDefault();
+                undoStack();
+                notify("geri alındı · " + stack.items.length + " görsel", "progress");
+                return;
+            }
             if (isDocumentPreviewGesture(event)) void previewHoveredDocument();
             void copyHoveredImage(event);
+        }
+
+        function isUndoGesture(event) {
+            if (!event || String(event.key).toLowerCase() !== "z" || event.shiftKey || event.altKey) return false;
+            if (!(event.metaKey || event.ctrlKey)) return false;
+            const target = event.target;
+            const tag = target && target.tagName ? String(target.tagName).toLowerCase() : "";
+            return !(tag === "input" || tag === "textarea" || tag === "select" || (target && target.isContentEditable));
         }
 
         function onKeyUp(event) {
@@ -39554,6 +39621,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 }
                 started = true;
                 refreshRoute();
+                restoreStack();
                 return true;
             },
             destroy() {
@@ -39569,7 +39637,12 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                     windowLike.navigation.removeEventListener("currententrychange", refreshRoute);
                 }
                 cancelAll();
-                clearStack();
+                // Memory only: the persisted list must survive destroy/reload.
+                stack.items = [];
+                stack.bytes = 0;
+                stack.accepted = false;
+                stack.delivering = false;
+                stackBadge.sync(0);
                 started = false;
             },
             setHoveredImage,
@@ -39578,6 +39651,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             getState() { return current; },
             getStackState: stackState,
             clearStack,
+            undoStack,
+            whenReady() { return ready; },
             acceptRecentCopies: acceptStack,
             getDiagnostics() { return diagnostics && typeof diagnostics.snapshot === "function" ? diagnostics.snapshot() : null; },
             onStackChange(listener) {
@@ -39601,6 +39676,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         MAX_STACK_BYTES,
         MAX_STACK_ITEMS,
         createController,
+        createStackPush,
         createCopyFeedback,
         createToast,
         detectClipboardAsset,
@@ -39675,6 +39751,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             navigator: navigator,
             ClipboardItem: typeof ClipboardItem === "undefined" ? null : ClipboardItem,
             gmRequest: _GM_xmlhttpRequest,
+            httpRequest: _GM_xmlhttpRequest,
             resolvePic: findPic,
             isPreviewGesture: event => checkPreview(event),
             showDocumentPreview: koppyShowDocumentPreview,

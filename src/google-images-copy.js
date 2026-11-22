@@ -1674,7 +1674,7 @@
             diagnostic("stack_delivery_start", { imageCount: stack.items.length, totalBytes: stack.bytes });
             if (typeof deps.onRecentCopiesAccepted !== "function") {
                 diagnostic("stack_delivery_failed", { imageCount: stack.items.length, errorKind: "bridge-missing", errorCode: "bridge-unavailable" });
-                notify("Koppy Bridge: yerel pano yardımcısı kurulu değil", "error");
+                notify("Tarayıcı panoya tek görsel yazabilir; çoklu yapıştırma için Koppy Bridge gerekli", "error");
                 return stackState();
             }
             let output;
