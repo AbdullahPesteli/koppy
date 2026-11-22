@@ -1,0 +1,2 @@
+  ✓  1 [firefox] › tests/e2e/gecko-copy.spec.js:74:1 › Gecko: hover then Cmd+C puts a PNG on the clipboard or says to press again — never a silent/permission failure (10.4s)
+  1 passed (11.9s)

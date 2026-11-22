@@ -58,3 +58,33 @@ Birim: 97/97 (+3 fetch-önce testi). Metin ⌘C: bu koşuda ayrıca ölçülmedi
 Açık: Amazon ≥2/3 gerçek TM'de ölçülemedi; metin ⌘C gerçek TM'de ölçülmedi.
 Borç: `tests/e2e/real-layout.spec.js` tam koşuda `tests/e2e/fixtures/real/results.json` ve `reports/k28/after.png` dosyalarını ezer (restore edildi, commit edilmedi).
 görünür tarayıcı penceresi: 0
+
+## FIX-K29
+Hakem R-K29 DÜZELT maddeleri. Taban = `origin/release` d8a1817 (`git archive` kopyası), aday = `koppy/fix-k29` (K29 d25edfa + 2 test commit'i). Log kökü: `reports/fix-k29/`.
+
+| # | ölçüm | taban | aday | log yolu |
+|---|---|---|---|---|
+| 1 | `gecko-copy.spec.js` gerçek bayt assert (Playwright Firefox) | KIRMIZI (`Expected "blob", Received "promise"`) | YEŞİL 1/1 | `gecko-spec-base.txt`, `gecko-spec-cand.txt` |
+| 2a | real-layout `google-udm2 · c enjekte` (image/png) | YEŞİL | KIRMIZI→**düzeltildi** YEŞİL | `full-base.txt`, `full-cand-final.txt` |
+| 2b | real-layout `google-tbm-isch · c enjekte` | YEŞİL | KIRMIZI→**düzeltildi** YEŞİL | aynı |
+| 2c | real-layout `bbc-news · c enjekte` | YEŞİL | KIRMIZI→**düzeltildi** YEŞİL | aynı |
+| 2d | `settings-ui · real dist settings…` | KIRMIZI (eski kırmızı, 3/3 tekrar) | KIRMIZI (aynı, 3/3) | aynı |
+| 3 | Gerçek TM 5.5.0 + Firefox 159 -headless, Wikipedia paragraf ⌘C → sink paste | – | `text/plain` = seçilen 1003 karakter birebir, `files` boş, pageerror 0 | `tm-text.json` |
+| 4a | Gerçek TM, "her zaman izin ver" VERİLMEDEN, Commons 3 görsel, fetch-önce | – | 3/3 `image/png` bayt>0: 563332 / 282870 / 328692 (her denemeden önce pano metin sentinel'ine çekildi, bayatlık yok) | `tm-commons.json` |
+| 4b | Gerçek TM, izinsiz, CORS'suz görsel (python.org) | – | toast "Koppy: Tampermonkey izni bekleniyor — açılan sekmede 'Her zaman izin ver'" göründü | `tm-cors.json` |
+
+### 1 — sahte yeşil
+`pasteSize()` kaldırıldı; yerine ⌘C'den sonra contenteditable sink'e gerçek `Meta+V` (`pasteItems`) ve `navigator.clipboard.write`'a giden baytların kaydı eklendi: son yazım `image/png`, boyut>0, PNG imzası `137,80,78,71,13,10,26,10`; paste `file:image/png` öğesi gelmeli. Gerekçe: Playwright Firefox'ta `clipboard.write` ile yazılan düz bir canvas PNG'si bile `clipboard.read()`/`getAsFile()` ile 0 bayt okunuyor (sade probe ile kanıtlandı, Firefox 157/159 ikisinde), yani bu motorda paste bayt sayımı mümkün değil; bayt assert'i API sınırında, paste'in image/png öğesi getirmesi de ayrıca assert ediliyor. Gerçek paste baytları madde 4a'da gerçek TM'de ölçüldü. Taban dist'te test KIRMIZI kalır (ClipboardItem'a Promise verilir).
+
+### 2 — tam paket
+- Aday öncesi (d25edfa): 58 geçti / 3 kırmızı (real-layout c); taban: 59 / 1 (yalnız settings-ui). Yani 3 real-layout kırmızısı **gerilemeydi**, "eski kırmızı" değil.
+- Neden: spec düğümde anlık GM shim'ine (`__nodeFetch`) bağlıydı ve `requests` yalnız `GM_xmlhttpRequest` sayıyordu; fetch-önce yolu gerçek ağdan sayfa `fetch`'i ile indirir, 1,5 sn sabit bekleme "Görsel hazırlanıyor…" toast'ında kalıyordu. Ürün kodu değişmedi. Düzeltme (`real-layout.spec.js`, gevşetme yok, tüm assert'ler duruyor): sayfa `fetch`'i de `__reqs`'e yazılır; `copyOn` sabit beklemeden önce ilerleme toast'ının bitmesini (≤25 sn) bekler. 3/3 YEŞİL, 1869224 bayt image/png 1536×864.
+- Son tam paket (aday): **60 geçti / 1 kırmızı**. Birim: `bun run test` 97 pass / 0 fail (`unit-cand.txt`).
+- 2d settings-ui: `Expected "koppy-settings-search", Received "pv-prefs"` — tabanda aynı hata (3/3 tekrar), K29 ile ilgisiz, eski kırmızı; gevşetilmedi.
+- `real-layout` tam koşuda ezdiği `results.json` ve `reports/k28/after.png` `git restore` ile geri alındı, commit'e girmedi.
+
+### 3-4 — gerçek TM yöntemi
+`reports/fix-k29/probes/fixk29.js` (tmlib/srv: `reports/k29/probes`): Firefox -headless + geçici profil + gerçek Tampermonkey XPI, WebDriver gerçek klavye ⌘C/⌘V, contenteditable sink `paste` olayı `clipboardData.files/items/getData`. "Her zaman izin ver" tıklanmaz. Not: Commons testinde ilk görüntü sürümde bayatlık riski vardı (önceki deneme panosu); sonrası sentinel metin ⌘C ile sıfırlanır ve `files` boş doğrulanır.
+Sınır: Commons CORS `*` gönderdiği için izin istemi hiç açılmaz (4a beklenen); 4b için CORS'suz python.org görseli GM yedeğine düşer ve TM izin sekmesi açılır (+1 handle).
+
+görünür tarayıcı penceresi: 0

@@ -1,0 +1,89 @@
+[
+ {
+  "try": 1,
+  "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/Collage_of_Six_Cats-01.jpg/250px-Collage_of_Six_Cats-01.jpg?utm_source=commons.wikimedia.org&utm_campaign=parser&utm_content=thumbnail",
+  "sentinel": {
+   "files": [],
+   "items": [
+    "string:text/html",
+    "string:text/plain"
+   ],
+   "text": "SENTINEL"
+  },
+  "toast": "Kopyalandı: 500×497",
+  "toastSeen": [
+   "Kopyalandı: 500×497"
+  ],
+  "paste": {
+   "files": [
+    "image/png:563332"
+   ],
+   "items": [
+    "file:image/png"
+   ],
+   "text": ""
+  },
+  "sentinelClean": true,
+  "bytes": 563332,
+  "ok": true
+ },
+ {
+  "try": 2,
+  "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/Kot_Leon.JPG/250px-Kot_Leon.JPG?utm_source=commons.wikimedia.org&utm_campaign=parser&utm_content=thumbnail",
+  "sentinel": {
+   "files": [],
+   "items": [
+    "string:text/html",
+    "string:text/plain"
+   ],
+   "text": "SENTINEL"
+  },
+  "toast": "Kopyalandı: 500×375",
+  "toastSeen": [
+   "Kopyalandı: 500×375"
+  ],
+  "paste": {
+   "files": [
+    "image/png:282870"
+   ],
+   "items": [
+    "file:image/png"
+   ],
+   "text": ""
+  },
+  "sentinelClean": true,
+  "bytes": 282870,
+  "ok": true
+ },
+ {
+  "try": 3,
+  "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/15/Greycat.jpg/250px-Greycat.jpg?utm_source=commons.wikimedia.org&utm_campaign=parser&utm_content=thumbnail",
+  "sentinel": {
+   "files": [],
+   "items": [
+    "string:text/html",
+    "string:text/plain"
+   ],
+   "text": "SENTINEL"
+  },
+  "toast": "Kopyalandı: 500×375",
+  "toastSeen": [
+   "Kopyalandı: 500×375"
+  ],
+  "paste": {
+   "files": [
+    "image/png:328692"
+   ],
+   "items": [
+    "file:image/png"
+   ],
+   "text": ""
+  },
+  "sentinelClean": true,
+  "bytes": 328692,
+  "ok": true
+ },
+ {
+  "pageerrors": null
+ }
+]

@@ -1,0 +1,16 @@
+[
+ {
+  "toast": "Koppy: Tampermonkey izni bekleniyor — açılan sekmede 'Her zaman izin ver'",
+  "toastSeen": [
+   "Koppy: Görsel hazırlanıyor…",
+   "Koppy: Tampermonkey izni bekleniyor — açılan sekmede 'Her zaman izin ver'"
+  ],
+  "permissionToastVisible": true
+ },
+ {
+  "handles": 4
+ },
+ {
+  "pageerrors": null
+ }
+]

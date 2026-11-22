@@ -1,0 +1,7 @@
+  ✘  1 [firefox] › tests/e2e/gecko-copy.spec.js:74:1 › Gecko: hover then Cmd+C puts a PNG on the clipboard or says to press again — never a silent/permission failure (12.7s)
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "blob"
+    Received: "promise"
+    test-results/gecko-copy-Gecko-hover-the-389a0-a-silent-permission-failure-firefox/test-failed-1.png
+    Error Context: test-results/gecko-copy-Gecko-hover-the-389a0-a-silent-permission-failure-firefox/error-context.md
+  1 failed
