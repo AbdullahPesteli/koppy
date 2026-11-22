@@ -38070,8 +38070,15 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         let timer = null;
         const viaGM = () => {
             if (aborted) return Promise.reject(new Error("Görsel indirme iptal edildi"));
-            handle = requestImageWithGM(url, gmRequest, settings);
-            const wait = setTimeout(() => { if (typeof settings.onPermissionWait === "function") settings.onPermissionWait(); }, settings.permissionWaitMs || 1500);
+            // A progress event / any response byte proves the request is flowing (slow download,
+            // not a Tampermonkey permission prompt): no permission notice, say it is downloading.
+            let flowing = false;
+            const gmSettings = Object.assign({}, settings, { onProgress: progress => {
+                if (!flowing) { flowing = true; if (typeof settings.onDownloading === "function") settings.onDownloading(); }
+                if (typeof settings.onProgress === "function") settings.onProgress(progress);
+            } });
+            handle = requestImageWithGM(url, gmRequest, gmSettings);
+            const wait = setTimeout(() => { if (!flowing && typeof settings.onPermissionWait === "function") settings.onPermissionWait(); }, settings.permissionWaitMs || 1500);
             return handle.promise.then(r => { clearTimeout(wait); return r; }, e => { clearTimeout(wait); throw e; });
         };
         const promise = (async () => {
@@ -38849,10 +38856,16 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             const safeName = String(name || "koppy.png").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
             return new Promise((resolve, reject) => {
                 let done = false;
-                const fail = kind => { if (!done) { done = true; reject(Object.assign(new Error(kind), { errorKind: kind })); } };
+                // FIX-K32: no answer within ~1.5 s usually means Tampermonkey is waiting for the
+                // cross-origin permission; tell the controller once (request stays pending).
+                let flowing = false;
+                const waitTimer = typeof setTimeout === "function" && typeof cfg.onPermissionWait === "function"
+                    ? setTimeout(() => { if (!done && !flowing) { try { cfg.onPermissionWait(); } catch (_) { /* quiet */ } } }, cfg.permissionWaitMs || 1500) : null;
+                const settle = () => { if (waitTimer) clearTimeout(waitTimer); };
+                const fail = kind => { if (!done) { done = true; settle(); reject(Object.assign(new Error(kind), { errorKind: kind })); } };
                 try {
                     request({
-                        method: "POST", url: bridgeUrl + "/v1/stack/add", data: blob, anonymous: true, timeout: cfg.timeout || 15000,
+                        method: "POST", url: bridgeUrl + "/v1/stack/add", data: blob, anonymous: true, timeout: cfg.timeout || 15000, onprogress() { flowing = true; },
                         headers: { "Content-Type": mime, "X-Koppy-Token": secret, "X-Koppy-Name": safeName },
                         onload(response) {
                             if (done) return;
@@ -38861,7 +38874,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                             if (status !== 200) return fail("http-" + status);
                             let body = null;
                             try { body = JSON.parse(response.responseText); } catch (_) { return fail("bad-response"); }
-                            done = true;
+                            done = true; settle();
                             resolve({ pushed: true, count: body && body.count, evicted: body && body.evicted || null, duplicate: Boolean(body && body.duplicate) });
                         },
                         onerror() { fail("unreachable"); },
@@ -38917,7 +38930,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             onProgress,
             fetchImpl: deps.fetch || (windowLike && windowLike.fetch ? windowLike.fetch.bind(windowLike) : null),
             permissionWaitMs: deps.permissionWaitMs || 1500,
-            onPermissionWait: () => notify("Koppy: Tampermonkey izni bekleniyor — açılan sekmede 'Her zaman izin ver'", "progress"),
+            onPermissionWait: () => warnBridge("permission"),
+            onDownloading: () => notify("Koppy: Görsel iniyor…", "progress"),
         }));
         let current = null;
         let activeCopy = null;
@@ -38939,8 +38953,25 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         let persistQueue = Promise.resolve();
         const stackPush = deps.stackPush !== undefined ? deps.stackPush : createStackPush({
             httpRequest: deps.httpRequest, getToken: deps.getToken, bridgeUrl: deps.bridgeUrl,
+            permissionWaitMs: deps.permissionWaitMs, onPermissionWait: () => warnBridge("permission"),
         });
         let pushSeq = 0;
+        // FIX-K32: one quiet notice per failure class per page session; a successful push resets.
+        const BRIDGE_WARNINGS = {
+            "no-token": "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et",
+            unauthorized: "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et",
+            unreachable: "Koppy: HUD kapalı — kopyalar bu sayfada saklanıyor",
+            permission: "Koppy: Tampermonkey izni gerekiyor — açılan sekmede 'Tüm alan adlarına her zaman izin ver' (bir kez yeterli)",
+        };
+        const bridgeWarned = new Set();
+        function warnBridge(kind) {
+            const key = kind === "timeout" ? "unreachable" : kind;
+            if (!BRIDGE_WARNINGS[key] || bridgeWarned.has(key)) return;
+            bridgeWarned.add(key);
+            // Slight delay so the shared toast shows "Kopyalandı" first instead of being clobbered by it.
+            const show = () => { try { notify(BRIDGE_WARNINGS[key], key === "permission" ? "progress" : "error"); } catch (_) { /* never block the copy */ } };
+            if (key === "permission" || typeof setTimeout !== "function") show(); else setTimeout(show, 700);
+        }
         let undoSnapshot = null;
         let ready = Promise.resolve(false);
 
@@ -39082,14 +39113,18 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             try { outcome = Promise.resolve(stackPush(blob, "koppy-" + Date.now().toString(36) + "-" + pushSeq + ".png")); }
             catch (_) { outcome = Promise.reject({ errorKind: "unknown" }); }
             outcome.then(result => {
+                if (result && result.skipped === "no-token") { warnBridge("no-token"); return; }
                 if (!result || result.skipped) return;
+                bridgeWarned.clear();
                 diagnostic("stack_push_ok", { outcome: result.duplicate ? "duplicate" : "added", imageCount: result.count });
                 if (result.evicted && !stacked.evicted) {
                     if (!undoSnapshot && stacked.previous) undoSnapshot = stacked.previous;
                     notify("en eski görsel çıkarıldı (sınır " + MAX_STACK_ITEMS + ") · ⌘Z geri al", "progress");
                 }
             }, cause => {
-                diagnostic("stack_push_failed", { errorKind: String(cause && cause.errorKind || "unknown") });
+                const kind = String(cause && cause.errorKind || "unknown");
+                diagnostic("stack_push_failed", { errorKind: kind });
+                warnBridge(kind);
             });
         }
 
