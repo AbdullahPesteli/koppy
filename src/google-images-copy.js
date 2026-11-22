@@ -1591,8 +1591,29 @@
             state.activeRequest = null;
         }
 
+        // K29: Gecko only honours navigator.clipboard.write() while the keydown's transient
+        // user activation is alive and does NOT wait for a slow Promise<Blob> (a ~5 s
+        // GM_xmlhttpRequest download made the write fail with "Clipboard write is not
+        // allowed." on real Zen/Firefox). So on Gecko the image is warmed on hover and the
+        // finished PNG is handed to ClipboardItem as a ready Blob inside the keydown.
+        const isGecko = deps.gecko !== undefined ? Boolean(deps.gecko) : Boolean(navigatorLike && /\bGecko\/\d/.test(String(navigatorLike.userAgent || "")) && /Firefox\//.test(String(navigatorLike.userAgent || "")));
+        let readyCache = null; // { signature, prepared }
+
+        function warmCurrent(target) {
+            if (!isGecko || !target || !target.candidates.length || target.warm) return;
+            if (readyCache && readyCache.signature === target.signature) return;
+            const state = { element: target.element, candidates: target.candidates.slice(), candidate: target.candidate, activeRequest: null, cancelled: false };
+            const promise = prepareFromCandidates(state).then(prepared => {
+                if (!state.cancelled || target.warm && target.warm.pinned) readyCache = { signature: target.signature, prepared };
+                return prepared;
+            });
+            promise.catch(() => {});
+            target.warm = { state, promise, pinned: false };
+        }
+
         function cancelCurrent() {
             cancelState(current);
+            if (current && current.warm && !current.warm.pinned) cancelState(current.warm.state);
             current = null;
         }
 
@@ -1767,6 +1788,11 @@
                 isGoogleResult: isGoogleImagesLocation(locationLike) && (isGoogleResultImage(image) || (String(image.nodeName).toUpperCase() !== "IMG" && candidates.length > 0) || isTinyNonResultItem(image)),
                 notAnImage: isGoogleImagesLocation(locationLike) && isTinyNonResultItem(image) && !isGoogleResultImage(image),
             };
+            const warmTarget = current;
+            if (isGecko && candidates.length) {
+                const timer = (windowLike && windowLike.setTimeout ? windowLike.setTimeout.bind(windowLike) : setTimeout);
+                timer(() => { if (current === warmTarget) warmCurrent(warmTarget); }, 120);
+            }
             diagnostic("candidate_resolved", { imageCount: candidates.length, candidateSource: candidates[0] && candidates[0].source || "none", candidateKind: current.isGoogleResult ? "google" : "page" });
         }
 
@@ -1933,10 +1959,15 @@
             diagnostic("copy_start", { flowId: copyFlowId, imageCount: copyState.candidates.length, candidateSource: copyState.candidate && copyState.candidate.source || "unknown" });
             feedback.start(copyState.element);
             notify("Koppy: Görsel hazırlanıyor…", "progress");
-            const preparedPromise = prepareFromCandidates(copyState);
+            const cached = isGecko && readyCache && readyCache.signature === stateAtCopy.signature ? readyCache.prepared : null;
+            const warm = isGecko && !cached && stateAtCopy.warm ? stateAtCopy.warm : null;
+            if (warm) warm.pinned = true;
+            const preparedPromise = cached ? Promise.resolve(cached) : warm ? warm.promise : prepareFromCandidates(copyState);
+            if (warm) copyState.activeRequest = { abort() { cancelState(warm.state); } };
             try {
-                const clipboardBlobPromise = preparedPromise.then(result => result.blob);
-                clipboardBlobPromise.catch(() => {});
+                // Gecko + finished PNG: pass the Blob itself (synchronously available).
+                const clipboardBlobPromise = cached ? cached.blob : preparedPromise.then(result => result.blob);
+                if (clipboardBlobPromise && typeof clipboardBlobPromise.catch === "function") clipboardBlobPromise.catch(() => {});
                 const writePromise = Promise.resolve(navigatorLike.clipboard.write([
                     new ClipboardItemCtor({ "image/png": clipboardBlobPromise }),
                 ]));
@@ -1962,6 +1993,18 @@
                     stack: stacked.state,
                 };
             } catch (error) {
+                if (isGecko && !copyState.cancelled && /NotAllowed|not allowed/i.test(String(error && (error.name + " " + error.message)))) {
+                    // Image was not ready inside the keydown's activation window. Finish
+                    // preparing it, cache it, and tell the user to press again (never silent).
+                    try {
+                        const late = await preparedPromise;
+                        readyCache = { signature: stateAtCopy.signature, prepared: late };
+                        feedback.fail(copyState.element, "Hazır");
+                        notify("Koppy: Görsel hazır — ⌘C'ye tekrar bas", "progress");
+                        diagnostic("copy_failed", { flowId: copyFlowId, errorKind: "activation", errorCode: "gecko-retry" });
+                        return { status: "failed", reason: "gecko-retry" };
+                    } catch (_) { /* fall through to the normal failure path */ }
+                }
                 cancelState(copyState);
                 const message = error && error.message ? error.message : "Bilinmeyen hata";
                 feedback.fail(copyState.element, "Kopyalanamadı");
