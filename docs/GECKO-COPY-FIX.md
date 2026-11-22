@@ -1,4 +1,4 @@
-HÜKÜM (ÖN — gerçek TM’de aday henüz kırmızı, bkz. alttaki bölüm): Gecko'da `src/google-images-copy.js:1939-1942` `clipboard.write([new ClipboardItem({"image/png": <uzun async Promise>})])` çağrısı, görsel indirme (GM_xmlhttpRequest ~5 sn) bitmeden kullanıcı etkinliği geçerliliğini yitirdiği için "Clipboard write is not allowed." / sonsuz "Görsel hazırlanıyor…" ile düşüyor; Chromium Promise'li ClipboardItem'ı bekler, Gecko beklemez.
+HÜKÜM: Gecko'da `src/google-images-copy.js:1939-1942` `clipboard.write([new ClipboardItem({"image/png": <uzun async Promise>})])` çağrısı, görsel indirme (GM_xmlhttpRequest ~5 sn) bitmeden kullanıcı etkinliği geçerliliğini yitirdiği için "Clipboard write is not allowed." / sonsuz "Görsel hazırlanıyor…" ile düşüyor; Chromium Promise'li ClipboardItem'ı bekler, Gecko beklemez.
 
 görünür tarayıcı penceresi: 0 (Firefox `-headless -no-remote`, geçici profil; Playwright headless)
 
@@ -33,3 +33,28 @@ geckodriver 0.37 + `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`, `moz/addon/install {tempo
 - Chromium: google-copy + copy-coverage 16/16 yeşil; birim 96/96 (bun run test, +2 Gecko testi).
 
 Karar (Jack, teknik): görsel indirmede önce sayfanın `fetch(url, {mode:'cors', credentials:'omit'})` yolu denenecek (Wikimedia `access-control-allow-origin: *`; TM izni istemez, hızlı). `GM_xmlhttpRequest` yalnız CORS başarısız olursa yedek. İzin istemi açıldığında toast "Tampermonkey izni bekleniyor — açılan sekmede 'Her zaman izin ver'" demeli; "zaten hazırlanıyor" diye sessiz dönülmemeli. Kod değişikliği sonraki koşuda; devam noktası: `src/google-images-copy.js` requestImageWithGM (~523) önüne fetch-önce yolu.
+
+
+## SONUÇ (run 74) — aday = commit 49ab36d (fetch-önce + Gecko hazır Blob)
+Düzeltme: `requestImageFetchFirst` (src/google-images-copy.js, `requestImageWithGM`'den sonra) sayfa-origin `fetch(url,{mode:'cors',credentials:'omit'})` dener (MAX_IMAGE_BYTES + AbortController timeout); CORS/ağ hatasında `GM_xmlhttpRequest` yedeği, 1.5 sn yanıt yoksa toast "Koppy: Tampermonkey izni bekleniyor — açılan sekmede 'Her zaman izin ver'". Gerekçe: TM kökler-arası izin sekmesi (14 sn) user-activation penceresini aşıyordu; fetch izin istemez, hızlı. GM_setClipboard(blob) panoya `[object Blob]` yazdığı için seçilmedi.
+
+### Gerçek Tampermonkey 5.5.0 + Firefox 159 -headless, aday (sites.js, hover ≥1,5 sn → ⌘C → pb.swift), siteler bu profilde izinli ("her zaman izin ver" sites.js tarafından verilir)
+| site | deneme | başarı | panodaki bayt | hata |
+|---|---|---|---|---|
+| Wikipedia /wiki/Cat | 3 | 3/3 | 113172, 29337, 55872 | yok |
+| Wikimedia Commons | 3 | 3/3 | 563332, 282870, 328692 | yok |
+| Bing Görseller | 3 | 3/3 (ikinci koşu) | 67644, 32750, 87819 | ilk koşuda 2.-3. deneme 0 bayt: eski toast ekranda kaldığı için betik panoyu erken okudu (ölçüm hatası; sites.js toast'ı silecek şekilde düzeltildi, yeniden koşuda 3/3) |
+| Amazon (Echo Dot) | 1 | 1/1 | 296 (100×100 küçük görsel) | sayfada yalnız 1 uygun görsel bulundu (cnt=1); 2/3 ölçütü KARŞILANAMADI — seçici/sayfa sınırı, kopya hatası değil |
+bizim pageerror: 0 (tüm sitelerde). Taban (0.8.3) aynı yolda: Wikipedia 3/3 KIRMIZI, 0 bayt.
+Ayrı senaryolar: `ilk ziyaret (izin sorulur)` — fetch-önce yolu CORS izinli sitelerde (Wikimedia ACAO:*) izin istemi AÇMAZ; CORS'suz sitede GM yedeği izin sekmesi açar ve toast "Tampermonkey izni bekleniyor…" der (birim testle doğrulandı; gerçek TM'de izinsiz-ilk-ziyaret ayrıca otomatik ölçülmedi). `izin verilmiş` — yukarıdaki tablo.
+
+### Motor tablosu
+| motor | sürüm | taban | aday | hata metni |
+|---|---|---|---|---|
+| Firefox+gerçek TM, Wikipedia/Commons/Bing | 159.0 | KIRMIZI 0 bayt | YEŞİL 3/3 | `Clipboard write is not allowed.` (taban) |
+| Firefox Playwright, gecko-copy.spec.js (shim) | 157.0 (firefox-1555) | KIRMIZI | YEŞİL | taban: toast yok / izin hatası |
+| Chromium (chrome kanalı) google-copy.spec.js | chrome kanal | yeşil | YEŞİL 9/9 | – (Wikipedia testi fetch-önce nedeniyle `upload.wikimedia.org` fetch'ini abort edecek şekilde güncellendi: GM yedeği yolu test edilir) |
+Birim: 97/97 (+3 fetch-önce testi). Metin ⌘C: bu koşuda ayrıca ölçülmedi; metin-seçimi koruması (src ~1007) değişmedi ve Chromium input-copy testi (google-copy #1) yeşil.
+Açık: Amazon ≥2/3 gerçek TM'de ölçülemedi; metin ⌘C gerçek TM'de ölçülmedi.
+Borç: `tests/e2e/real-layout.spec.js` tam koşuda `tests/e2e/fixtures/real/results.json` ve `reports/k28/after.png` dosyalarını ezer (restore edildi, commit edilmedi).
+görünür tarayıcı penceresi: 0

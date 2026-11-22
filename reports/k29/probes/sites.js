@@ -3,7 +3,7 @@ const SITES={
  wikipedia:{url:"https://en.wikipedia.org/wiki/Cat",sel:"#mw-content-text img.mw-file-element"},
  commons:{url:"https://commons.wikimedia.org/wiki/Category:Cats",sel:"img.mw-file-element, .gallery img, #mw-category-media img"},
  bing:{url:"https://www.bing.com/images/search?q=cat",sel:"img.mimg, .imgpt img, a.iusc img"},
- amazon:{url:"https://www.amazon.com/dp/B07FZ8S74R",sel:"#landingImage, #altImages img, #imgTagWrapperId img"},
+ amazon:{url:"https://www.amazon.com/dp/B07FZ8S74R",sel:"#landingImage, #altImages img, #imgTagWrapperId img, #main-image-container img, img[data-a-image-name], #imageBlock img, #leftCol img"},
 };
 module.exports=async function(script,which,n=3){
  const d=await L.setup(script);const rows=[];
@@ -31,7 +31,7 @@ module.exports=async function(script,which,n=3){
     await d.call("POST","/actions",{actions:[{type:"pointer",id:"m",parameters:{pointerType:"mouse"},actions:[{type:"pointerMove",duration:50,x:Math.round(pt[0])-5,y:Math.round(pt[1])-5},{type:"pointerMove",duration:100,x:Math.round(pt[0]),y:Math.round(pt[1])}]}]});
     await L.sleep(500);
     // add editable sink
-    await d.exec(`let ce=document.getElementById('__sink');if(!ce){ce=document.createElement('div');ce.id='__sink';ce.contentEditable='true';ce.style.cssText='position:fixed;left:0;bottom:0;width:50px;height:20px;z-index:2147483647;opacity:.01';document.documentElement.appendChild(ce)}window.__p=null;window.__toast=null;`);
+    await d.exec(`let ce=document.getElementById('__sink');if(!ce){ce=document.createElement('div');ce.id='__sink';ce.contentEditable='true';ce.style.cssText='position:fixed;left:0;bottom:0;width:50px;height:20px;z-index:2147483647;opacity:.01';document.documentElement.appendChild(ce)}window.__p=null;window.__toast=null;const ot=document.querySelector('#koppy-copy-toast');if(ot)ot.remove();`);
     await d.press(["\uE03D","c"]);
     let toast="";let retried=0;for(let i=0;i<90;i++){await L.sleep(500);toast=await d.exec(`const t=document.querySelector('#koppy-copy-toast');return t?t.innerText:''`);if(/tekrar bas/.test(toast)&&!retried){retried=1;r.retry=1;await d.press(["\uE03D","c"]);continue}if(/Kopyalandı|kopyalandı|kopyalanamadı|hata|Hata/.test(toast))break}
     r.toast=toast;

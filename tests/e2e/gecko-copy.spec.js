@@ -10,6 +10,8 @@ const distPath = process.env.KOPPY_DIST || candidatePath;
 const DELAY_MS = 2500; // stands in for a real cross-origin GM download (~5 s on Wikipedia)
 
 async function arm(page, built) {
+    // Candidate downloads fetch-first; block the CORS fetch so the slow GM shim path (the real bug) is exercised.
+    await page.route("https://upload.wikimedia.org/**", route => (route.request().resourceType() === "fetch" ? route.abort() : route.continue()));
     await page.route("https://en.wikipedia.org/wiki/Example", route => route.fulfill({
         status: 200, contentType: "text/html",
         body: `<!doctype html><html><body><img id="wiki-image" width="360" height="240" alt="Example" src="https://upload.wikimedia.org/wikipedia/en/a/a9/Example.jpg"><div id="sink" contenteditable style="min-height:40px">&nbsp;</div></body></html>`,

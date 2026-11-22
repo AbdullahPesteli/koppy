@@ -362,6 +362,9 @@ test("built Koppy userscript copies a visible QuickHover image on Wikipedia", as
         contentType: "text/html",
         body: `<!doctype html><html><body><img id="wiki-image" width="360" height="240" alt="Example" src="https://upload.wikimedia.org/wikipedia/en/a/a9/Example.jpg"></body></html>`,
     }));
+    // K29: download is fetch-first; the test models the CORS-blocked case (fetch fails
+    // fast offline) so the GM_xmlhttpRequest stub below remains the exercised fallback.
+    await page.route("https://upload.wikimedia.org/**", route => route.abort());
     await page.goto("https://en.wikipedia.org/wiki/Example");
     await page.evaluate(() => {
         const values = new Map();
