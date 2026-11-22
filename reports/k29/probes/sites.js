@@ -14,12 +14,13 @@ module.exports=async function(script,which,n=3){
   const cnt=await d.exec(`return [...document.querySelectorAll(arguments[0])].filter(i=>{const r=i.getBoundingClientRect();return r.width>60&&r.height>60}).length`,[site.sel]);
 
   // TM asks once per script/domain for cross-origin permission (prompt tab). Grant "all domains, always" like a real user's first use.
-  {const e0=await d.exec(`const els=[...document.querySelectorAll(arguments[0])].filter(i=>{const r=i.getBoundingClientRect();return r.width>60&&r.height>60});const e=els[0];if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]`,[site.sel]);
+  {const e0=await d.exec(`const els=[...document.querySelectorAll(arguments[0])].filter(i=>{const r=i.getBoundingClientRect();return r.width>60&&r.height>60});const e=els[els.length-1];if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]`,[site.sel]);
   if(e0){await d.call("POST","/actions",{actions:[{type:"pointer",id:"m",parameters:{pointerType:"mouse"},actions:[{type:"pointerMove",duration:50,x:Math.round(e0[0])-5,y:Math.round(e0[1])-5},{type:"pointerMove",duration:100,x:Math.round(e0[0]),y:Math.round(e0[1])}]}]});await L.sleep(1500);await d.press(["\uE03D","c"]);await L.sleep(4000);
   const me=await d.call("GET","/window");
-  for(let k=0;k<3;k++){const h=await d.find("ask.html");if(!h)break;await d.exec(`const b=[...document.querySelectorAll('button')].find(b=>/Tüm alan adlarına her zaman izin ver/.test(b.innerText));if(b)b.click();return !!b`);await L.sleep(2500)}
-  await d.call("POST","/window",{handle:me});await L.sleep(25000)}}
-    rows.push({info:"candidates",cnt,title:await d.call("GET","/title")});
+  for(let k=0;k<3;k++){const h=await d.find("ask.html");if(!h)break;await d.exec(`const b=[...document.querySelectorAll('button')].find(b=>/Tüm alan adlarına her zaman izin ver/.test(b.innerText));if(b)setTimeout(()=>b.click(),50);return !!b`);await L.sleep(2500)}
+  await d.call("POST","/window",{handle:me});await L.sleep(8000)}}
+    await d.newTab(site.url);await L.sleep(9000);
+  rows.push({info:"candidates",cnt,title:await d.call("GET","/title")});
   for(let k=0;k<n;k++){
    const r={try:k+1};
    try{
