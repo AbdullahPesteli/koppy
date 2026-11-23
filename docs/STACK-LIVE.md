@@ -23,3 +23,25 @@ Probe, token'ı `GM_setValue('koppy.bridgeToken')` ile scratch kopyada tohumlar 
 1. Token yoksa push sessizce atlanır (`no-token`); kullanıcıya tek seferlik ipucu yok (sadelik gereği eklenmedi).
 2. HUD sürükleme canlı GUI testi host'ta yapılmadı (kural 4b).
 3. Sürüm numarası/yayın Jack'te.
+
+## FIX-K32
+
+Taban `10a398a` → aday. Köprü gönderimi başarısızsa sınıf başına sayfa oturumunda **bir kez** sade toast; kopya/PNG/rozet etkilenmez.
+
+| Madde | Kanıt | Sonuç |
+|---|---|---|
+| Sınıflar: `no-token` / `unauthorized` (401) → "HUD'a bağlanmadı — … Bağlantıyı test et"; `unreachable`/timeout → "HUD kapalı — kopyalar bu sayfada saklanıyor"; `permission` → TM izni | `src/google-images-copy.js` `warnBridge` + `BRIDGE_WARNINGS` (createController), `createStackPush` | — |
+| 401 → 3× ⌘C → uyarı tam 1, rozet `▣ 3`, panoda PNG | `stack-live.spec.js` K32-warn (chrome+firefox) | aday yeşil; taban KIRMIZI (uyarı 0) |
+| Token yok → 1 uyarı | K32-warn "no token" | aday yeşil; taban kırmızı |
+| Köprü kapalı → "HUD kapalı" 1 kez | K32-warn "bridge closed" | aday yeşil; taban kırmızı |
+| Sağlıklı köprü → uyarı 0 | K32-warn "healthy" | yeşil (taban da yeşil) |
+| Mutant: `bridgeWarned.has(key)` korumasını kaldır | dist mutantı ile K32-warn/perm | chrome+firefox 401/token/kapalı testleri KIRMIZI (3 uyarı); firefox sessiz-GM izin testi KIRMIZI |
+| Başarılı gönderim sayacı sıfırlar | `bridgeWarned.clear()` | — |
+| Uyarı kopyayı geciktirmez | fire-and-forget; toast 2 sn gecikmeli ("Kopyalandı" ezilmez); real-layout `c enjekte` yeşil | yeşil |
+| **Ek (sahip şikâyeti)** izin metni → "Tampermonkey izni gerekiyor — … 'Tüm alan adlarına her zaman izin ver' (bir kez yeterli)" | `BRIDGE_WARNINGS.permission` | — |
+| Ek: izin uyarısı da aynı tek-seferlik mekanizmadan (`warnBridge("permission")`); sayfa oturumunda ≤1 | K32-perm "silent GM": 3 ⌘C → 1 uyarı | aday yeşil; taban KIRMIZI |
+| Ek: yavaş GM indirme (progress var, 2 sn) izin değildir → izin yazısı 0, "Görsel iniyor…" | `requestImageFetchFirst` `flowing` + `onDownloading`; `createStackPush` `onprogress` | K32-perm "slow GM" aday yeşil; taban KIRMIZI |
+| `@grant`/`@connect` | `Koppy.meta.js` 3329 bayt, başlık farkı yok | değişmedi |
+| Tam paket | `bun run test` 110/0; `playwright test` 85 geçti / 1 kırmızı (`settings-ui` real dist, bilinen eski) / 1 skip | yeni kırmızı 0 |
+
+Görünür tarayıcı penceresi: 0 (hepsi headless). `real-layout` sonrası `reports/k28/after.png` ve `results.json` `git restore` ile geri alındı.

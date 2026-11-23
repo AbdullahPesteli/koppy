@@ -1544,9 +1544,9 @@
             const key = kind === "timeout" ? "unreachable" : kind;
             if (!BRIDGE_WARNINGS[key] || bridgeWarned.has(key)) return;
             bridgeWarned.add(key);
-            // Slight delay so the shared toast shows "Kopyalandı" first instead of being clobbered by it.
+            // Delay past the 1.8 s success toast so "Kopyalandı" is never clobbered.
             const show = () => { try { notify(BRIDGE_WARNINGS[key], key === "permission" ? "progress" : "error"); } catch (_) { /* never block the copy */ } };
-            if (key === "permission" || typeof setTimeout !== "function") show(); else setTimeout(show, 700);
+            if (key === "permission" || typeof setTimeout !== "function") show(); else setTimeout(show, 2000);
         }
         let undoSnapshot = null;
         let ready = Promise.resolve(false);
