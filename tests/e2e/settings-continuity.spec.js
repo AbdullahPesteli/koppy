@@ -23,6 +23,7 @@ async function openDetails(page, tab = 'control') {
     await page.evaluate(source => new Function(source).call(window), fs.readFileSync(path.resolve(__dirname, '../../dist/Koppy.user.js'), 'utf8'));
     await expect.poll(() => page.evaluate(() => typeof window.openDeck)).toBe('function');
     await page.evaluate(() => window.openDeck());
+    await page.locator('koppy-control-deck .advanced-link').click(); // K35: tabs live under "Gelişmiş"
     await page.locator('koppy-control-deck .tab').filter({ hasText: { control: 'Kontrol', behavior: 'Davranış', tools: 'Araçlar' }[tab] }).click();
     await page.locator('koppy-control-deck .full-settings').click();
     await expect.poll(() => page.frames().length).toBe(2);

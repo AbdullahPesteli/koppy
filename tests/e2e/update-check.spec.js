@@ -25,6 +25,7 @@ for (const release of ['0.8.2', '0.8.3', 'error']) {
                 }).show();`)();
         }, { release, updater, wiring });
         const host = page.locator('koppy-control-deck');
+        await host.locator('.advanced-link').click(); // K35: update flow lives under "Gelişmiş"
         await expect(host).toContainText('Kurulu sürüm: 0.8.2');
         await host.locator('.update').click();
         await expect(host.locator('.status')).toHaveText(release === 'error' ? 'yayın okunamadı' : release === '0.8.2' ? 'Güncel (0.8.2)' : '0.8.3 hazır');

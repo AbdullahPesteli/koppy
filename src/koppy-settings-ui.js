@@ -1648,6 +1648,10 @@
             }, "*", [channel.port2]);
         }, { once: true });
         mountFrame(frame, hostDocument);
+        // K35: the panel button that opened this dialog was just clicked, so the host has user
+        // activation. Moving focus to the frame element from the host lets the sandboxed
+        // renderer focus its search field without a "focus-without-user-activation" violation.
+        try { frame.focus({ preventScroll: true }); } catch (_) { /* focus is best effort */ }
         const privateMount = PRIVATE_MOUNTS.get(hostDocument);
         if (privateMount) {
             state.shadow = privateMount.shadow;

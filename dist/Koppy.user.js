@@ -35826,6 +35826,10 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             }, "*", [channel.port2]);
         }, { once: true });
         mountFrame(frame, hostDocument);
+        // K35: the panel button that opened this dialog was just clicked, so the host has user
+        // activation. Moving focus to the frame element from the host lets the sandboxed
+        // renderer focus its search field without a "focus-without-user-activation" violation.
+        try { frame.focus({ preventScroll: true }); } catch (_) { /* focus is best effort */ }
         const privateMount = PRIVATE_MOUNTS.get(hostDocument);
         if (privateMount) {
             state.shadow = privateMount.shadow;
@@ -36617,7 +36621,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         let statusError = false;
         let isPinned = false;
         let activeTab = "control";
-        let activeView = "panel";
+        let activeView = settings.initialView === "advanced" ? "advanced" : "panel";
         let statusTouched = false;
         let lastModifier = null;
         let bridgeInfo = { state: "unknown", count: null, text: "" };
@@ -36720,6 +36724,13 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 if (target && !target.disabled && typeof target.focus === "function") target.focus({ preventScroll: true });
             }
             scheduleAgo();
+        }
+
+        // Hand keyboard focus back before the settings dialog opens, so its own
+        // initial-focus (search field) is not shadowed by a button of this panel.
+        function releaseFocus() {
+            const active = root && root.activeElement;
+            if (active && typeof active.blur === "function") active.blur();
         }
 
         function showView(view) {
@@ -36986,6 +36997,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             full.type = "button";
             full.addEventListener("click", event => {
                 if (!isUserEvent(event)) return;
+                releaseFocus();
                 hide();
                 if (typeof settings.openFullSettings === "function") settings.openFullSettings(activeTab);
             });
@@ -37149,6 +37161,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             full.dataset.focusKey = "full";
             full.addEventListener("click", event => {
                 if (!isUserEvent(event)) return;
+                releaseFocus();
                 hide();
                 if (typeof settings.openFullSettings === "function") settings.openFullSettings("control");
             });
@@ -37186,7 +37199,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
 
         function scheduleAgo() {
             clearTimeout(agoTimer);
-            if (!isOpen || activeView !== "panel" || !lastCopyAt() || !win || typeof win.setTimeout !== "function") return;
+            if (!isOpen || activeView !== "panel" || !win || typeof win.setTimeout !== "function") return;
             agoTimer = win.setTimeout(() => { updateStrip(); scheduleAgo(); }, 1000);
         }
 
@@ -37248,7 +37261,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 .header.v2 .icon { width: 28px; height: 28px; font-size: 20px; }
                 .chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border: 0; border-radius: 7px; background: #2c2c2e; color: #a1a1a6; font-size: 11px; font-weight: 500; white-space: nowrap; }
                 .chip.update-available { color: #fff; background: #3b4f9c; } .chip.update-available:hover { background: #4a60b8; }
-                .chip.value { height: 28px; padding: 0 11px; color: #f5f5f7; font-size: 13px; font-variant-numeric: tabular-nums; } .chip.value:hover { background: #3a3a3c; }
+                .chip.value { height: 28px; padding: 0 11px; background: #3a3a3c; color: #f5f5f7; font-size: 13px; font-variant-numeric: tabular-nums; } .chip.value:hover { background: #48484a; }
                 .strip { display: grid; grid-template-columns: .8fr 1.1fr 1.3fr; margin: 0 14px; border-top: 1px solid #3a3a3c; border-bottom: 1px solid #3a3a3c; }
                 .cell { min-width: 0; padding: 10px 0 10px 12px; display: grid; gap: 3px; border-left: 1px solid #3a3a3c; } .cell:first-child { padding-left: 0; border-left: 0; }
                 .cell-label { color: #8e8e93; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; line-height: 1.1; }

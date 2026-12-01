@@ -75,6 +75,7 @@ test("live control deck applies a single modifier, repositions an active bar and
     const host = page.locator("koppy-control-deck");
     const panel = host.locator(".panel");
     await expect(panel).toBeVisible();
+    await host.locator(".advanced-link").click(); // K35: old surface lives under "Gelişmiş"
     await expect(panel).toContainText("Kontrol Merkezi");
     await expect(host.locator(".recent-copies")).toHaveCount(0);
     await expect(panel).toContainText("Sürümü kontrol et");

@@ -58,6 +58,7 @@ test("live control deck keeps a single modifier and persists choices immediately
 
     assert.equal(deck.show(), true);
     const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
+    root.querySelector(".advanced-link").click(); // K35: old surface lives under "Gelişmiş"
     assert.ok(root.querySelector(".panel.open"));
 
     root.querySelector('button[aria-label="Command ile önizleme"]').click();
@@ -105,6 +106,7 @@ test("live control deck exposes and clears Recent Copies without using preferenc
 
     deck.show();
     const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
+    root.querySelector(".advanced-link").click(); // K35: old surface lives under "Gelişmiş"
     assert.equal(root.querySelector(".recent-copies"), null);
     assert.equal(config.saves, 0);
 
@@ -146,6 +148,7 @@ test("live control deck exposes the update flow only when an updater is provided
     });
     deck.show();
     const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
+    root.querySelector(".advanced-link").click(); // K35: old surface lives under "Gelişmiş"
     root.querySelector(".update").click();
     assert.equal(updates, 1);
     await new Promise(resolve => setImmediate(resolve));
@@ -159,6 +162,7 @@ test("a pinned live control deck stays open during page interaction and can be r
     const deck = Deck.install({ document: dom.window.document, window: dom.window, config, prefs, requireTrusted: false });
     deck.show();
     const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
+    root.querySelector(".advanced-link").click(); // K35: old surface lives under "Gelişmiş"
     root.querySelector(".pin").click();
     assert.equal(root.querySelector(".pin").getAttribute("aria-pressed"), "true");
     dom.window.document.body.dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true }));
@@ -173,7 +177,7 @@ test("page-script clicks cannot change live control values", () => {
     const prefs = { floatBar: { position: "top right", previewMaxSizeW: 0, previewMaxSizeH: 0, globalkeys: { ctrl: true, alt: false, shift: false, command: false } } };
     const config = makeConfig(prefs);
     let updates = 0;
-    const deck = Deck.install({ document: dom.window.document, window: dom.window, config, prefs, openUpdate() { updates += 1; } });
+    const deck = Deck.install({ document: dom.window.document, window: dom.window, config, prefs, initialView: "advanced", openUpdate() { updates += 1; } });
     deck.show();
     const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
     root.querySelector('button[aria-label="Command ile önizleme"]').click();

@@ -21,6 +21,7 @@ for (const result of ['0.8.2', '0.8.3', 'error']) {
         });
         deck.show();
         const root = dom.window.document.querySelector('koppy-control-deck').shadowRoot;
+        root.querySelector('.advanced-link').click(); // K35: update flow lives under "Gelişmiş"
         root.querySelector('.update').click();
         await new Promise(resolve => setImmediate(resolve));
         assert.match(root.querySelector('.status').textContent,
