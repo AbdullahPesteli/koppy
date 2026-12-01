@@ -337,6 +337,9 @@ const controlDeckIntegration = `        const koppyOpenUpdate = globalThis.Koppy
             url: ${JSON.stringify(updateUrl)}, version: GM_info.script.version,
             request: options => GM_xmlhttpRequest(options),
         });
+        const koppyLatestVersion = globalThis.KoppyControlDeck.createLatestVersionFetcher({
+            url: ${JSON.stringify(updateUrl)}, request: options => GM_xmlhttpRequest(options),
+        });
         const koppyCopyDiagnostics = () => {
             const text = globalThis.KoppyDiagnostics && globalThis.KoppyDiagnostics.summaryText
                 ? globalThis.KoppyDiagnostics.summaryText() : "Koppy tanı verisi henüz oluşmadı";
@@ -397,6 +400,9 @@ const controlDeckIntegration = `        const koppyOpenUpdate = globalThis.Koppy
             areShortcutsDisabled: koppyAreShortcutsDisabled,
             copyDiagnostics: koppyCopyDiagnostics,
             getStackState: () => globalThis.KoppyCopyController.getStackState(),
+            getLastCopyAt: () => globalThis.KoppyCopyController.getLastCopyAt(),
+            getBridgeStatus: () => koppyBridge.stackStatus(),
+            getLatestVersion: koppyLatestVersion,
             clearStack: () => globalThis.KoppyCopyController.clearStack(),
             acceptRecentCopies: () => globalThis.KoppyCopyController.acceptRecentCopies(),
             onStackChange: listener => globalThis.KoppyCopyController.onStackChange(listener),

@@ -1532,6 +1532,7 @@
             permissionWaitMs: deps.permissionWaitMs, onPermissionWait: () => warnBridge("permission"),
         });
         let pushSeq = 0;
+        let lastCopyAt = 0; // K35: ms timestamp of the last successful Cmd+C (panel "Son kopya")
         // FIX-K32: one quiet notice per failure class per page session; a successful push resets.
         const BRIDGE_WARNINGS = {
             "no-token": "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et",
@@ -2146,6 +2147,7 @@
                 ]));
                 const [prepared] = await Promise.all([preparedPromise, writePromise]);
                 const stacked = addToStack(prepared);
+                lastCopyAt = Date.now();
                 if (stacked.added) mirrorToBridge(blobOf(prepared), stacked);
                 // Normal Cmd+C remains visually and behaviorally a normal copy.
                 // The only passive affordance is the calm two-or-more Copies badge.
@@ -2261,6 +2263,7 @@
             refreshRoute,
             getState() { return current; },
             getStackState: stackState,
+            getLastCopyAt() { return lastCopyAt; },
             clearStack,
             undoStack,
             whenReady() { return ready; },

@@ -273,6 +273,36 @@
             }
         }
 
+        // K35: read-only panel status. GET /v1/stack never touches the macOS clipboard
+        // (unlike testConnection, which writes two test pixels) so it is safe on every panel open.
+        // -> { state: "connected"|"closed"|"key-stale"|"no-token", count, text }
+        function stackStatus() {
+            return new Promise(async resolve => {
+                const h = await health();
+                if (!h.reachable) return resolve({ state: "closed", count: null, text: describeStatus({ reachable: false, reason: h.reason }) });
+                const token = await readToken();
+                const text = describeStatus({ reachable: true, version: h.version, hasToken: !!token });
+                if (!token) return resolve({ state: "no-token", count: null, text });
+                let settled = false;
+                const finish = result => { if (!settled) { settled = true; resolve(result); } };
+                try {
+                    http({ method: "GET", url: bridgeUrl + "/v1/stack", anonymous: true, timeout: HEALTH_TIMEOUT_MS,
+                        headers: { "X-Koppy-Token": token },
+                        onload(r) {
+                            const code = Number(r && r.status);
+                            if (code === 401) return finish({ state: "key-stale", count: null, text });
+                            if (code !== 200) return finish({ state: "closed", count: null, text: "HTTP " + code });
+                            let count = null;
+                            try { const body = JSON.parse(r.responseText); if (Number.isInteger(body.count)) count = body.count; } catch (_) { /* old bridge */ }
+                            finish({ state: "connected", count, text });
+                        },
+                        onerror() { finish({ state: "closed", count: null, text }); },
+                        ontimeout() { finish({ state: "closed", count: null, text }); },
+                        onabort() { finish({ state: "closed", count: null, text }); } });
+                } catch (_) { finish({ state: "closed", count: null, text }); }
+            });
+        }
+
         async function setToken(value) {
             const token = String(value || "").trim();
             if (token.length > 512 || /\s/.test(token)) throw error("token biçimi geçersiz", "bridge-token-invalid");
@@ -316,7 +346,7 @@
             });
         }
 
-        const api = { writeImages, validateItems, dispose, status, details, testConnection, setToken, SCRIPT_VERSION };
+        const api = { writeImages, validateItems, dispose, status, details, testConnection, stackStatus, setToken, SCRIPT_VERSION };
         // Lets the settings panel (a separate module) reach the live instance without
         // build wiring. Only status()/setToken() are used there; the token is never readable.
         if (settings.publish !== false && typeof globalThis !== "undefined") globalThis.KoppyBridgeInstance = api;
