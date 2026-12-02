@@ -1,0 +1,38 @@
+{
+  "site": "vimeo",
+  "url": "https://player.vimeo.com/video/76979871",
+  "rows": [
+    {
+      "try": 1,
+      "video": {
+        "css": "1147x645",
+        "vh": 0,
+        "vw": 0,
+        "x": 682.9916839599609,
+        "y": 322.5
+      },
+      "hoverIndicators": 0,
+      "toast": "Kopyalandı: 1280×720"
+    },
+    {
+      "try": 2,
+      "video": {
+        "css": "1147x645",
+        "vh": 0,
+        "vw": 0,
+        "x": 682.9916839599609,
+        "y": 322.5
+      },
+      "hoverIndicators": 0,
+      "toast": "Kopyalandı: 1280×720 · Son Kopyalar'da zaten var"
+    }
+  ],
+  "video": {
+    "h": 0,
+    "paused": true,
+    "rs": 0,
+    "src": "blob:https://player.vimeo.com/9a0907d5-96c8-4781-a650-e73961",
+    "t": 0,
+    "w": 0
+  }
+}

@@ -1164,3 +1164,32 @@ test("K38: small placeholder -> larger source on a near ancestor wins (opt-in), 
     assert.equal(Koppy.resolveQuickHoverImageCandidates(a, { baseUrl: dom.window.location.href })[0].url, "https://cdn.example.com/ph-100.png");
     assert.equal(Koppy.resolveQuickHoverImageCandidates(d, opts)[0].url, "https://cdn.example.com/plain-800.png");
 });
+
+test("FIX-K40: undecoded video (readyState 0) with a poster is labelled 'kapak görseli', never 'video karesi'", async () => {
+    const dom = new JSDOM(`<!doctype html><body><video id="v" width="320" height="180" poster="https://cdn.example.test/poster.jpg"></video></body>`, { url: "https://example.test/watch" });
+    const document = dom.window.document;
+    const video = makeVisible(document.getElementById("v"), 320, 180);
+    assert.equal(video.readyState, 0);
+    const toasts = [];
+    class ClipboardItemMock { constructor(data) { this.data = data; } }
+    const controller = Koppy.createController({
+        document, window: dom.window, location: dom.window.location,
+        navigator: { clipboard: { async write(items) { await items[0].data["image/png"]; } } },
+        ClipboardItem: ClipboardItemMock,
+        notify: (m, k) => toasts.push([m, k]),
+        feedback: { start() {}, progress() {}, decoding() {}, complete() {}, fail() {} },
+        requestImage: url => ({ promise: Promise.resolve({ blob: new Blob([url], { type: "image/png" }) }), abort() {} }),
+        normalizeImage: async blob => ({ blob, width: 1280, height: 720 }),
+    });
+    assert.equal(controller.start(), true);
+    const hover = new dom.window.Event("pointermove", { bubbles: true, composed: true });
+    Object.defineProperties(hover, { clientX: { value: 100 }, clientY: { value: 80 } });
+    video.dispatchEvent(hover);
+    const result = await controller.copyHoveredImage({ key: "c", metaKey: true, target: document.body, preventDefault() {}, stopImmediatePropagation() {} });
+    assert.equal(result.status, "copied");
+    assert.equal(result.source, "poster");
+    const text = toasts.map(t => t[0]).join("|");
+    assert.match(text, /Kopyalandı: 1280×720/);
+    assert.match(text, /kapak görseli/);
+    assert.doesNotMatch(text, /video karesi/);
+});
