@@ -5,26 +5,16 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
     "use strict";
 
-    const ACCENT = "#7c9cff";
+    // K36 surface v3: the product is the bundle ("demet"). One strip of thumbnails, one status line,
+    // two behaviour switches, and a Cmd+K command list. No tabs, no settings form, no cards.
+    const ACCENT = "#5b7cfa";
     const MODIFIERS = [
         { id: "ctrl", label: "⌃", name: "Control" },
         { id: "alt", label: "⌥", name: "Option" },
         { id: "shift", label: "⇧", name: "Shift" },
         { id: "command", label: "⌘", name: "Command" },
     ];
-    const POSITIONS = [
-        { value: "top left", label: "Sol üst" },
-        { value: "top center", label: "Üst orta" },
-        { value: "top right", label: "Sağ üst" },
-        { value: "bottom left", label: "Sol alt" },
-        { value: "bottom center", label: "Alt orta" },
-        { value: "bottom right", label: "Sağ alt" },
-    ];
-    const SIZES = [
-        { id: "fit", label: "Ekrana sığdır", width: 0, height: 0 },
-        { id: "compact", label: "Kompakt", width: 720, height: 540 },
-        { id: "wide", label: "Geniş", width: 960, height: 720 },
-    ];
+    const BRIDGE_LABELS = { connected: "Bağlı", closed: "Kapalı", "key-stale": "Anahtar eski", "no-token": "Anahtar yok", unknown: "…" };
 
     function createUpdateChecker(options) {
         return () => new Promise((resolve, reject) => {
@@ -44,16 +34,97 @@
         });
     }
 
+    function createLatestVersionFetcher(options) {
+        return () => new Promise((resolve, reject) => {
+            const fail = () => reject(new Error("yayın okunamadı"));
+            try { options.request({
+                method: "GET", url: options.url, cache: false, timeout: 5000,
+                onerror: fail, ontimeout: fail, onabort: fail,
+                onload(response) {
+                    const match = String(response.responseText || "").match(/^\/\/\s*@version\s+(\d+(?:\.\d+)*)(?=\s|$)/m);
+                    if (response.status !== 200 || !match) return fail();
+                    resolve(match[1]);
+                },
+            }); } catch (_) { fail(); }
+        });
+    }
+
     function activeModifier(prefs) {
         const keys = prefs && prefs.floatBar && prefs.floatBar.globalkeys || {};
         return (MODIFIERS.find(item => keys[item.id]) || MODIFIERS[3]).id;
     }
 
-    function activeSize(prefs) {
-        const bar = prefs && prefs.floatBar || {};
-        const width = Number(bar.previewMaxSizeW || 0);
-        const height = Number(bar.previewMaxSizeH || 0);
-        return (SIZES.find(item => item.width === width && item.height === height) || SIZES[0]).id;
+    function previewEnabled(prefs) {
+        const keys = prefs && prefs.floatBar && prefs.floatBar.globalkeys || {};
+        return MODIFIERS.some(item => keys[item.id]);
+    }
+
+    // Pure helpers (unit-tested).
+    function formatAgo(timestamp, now) {
+        const at = Number(timestamp || 0);
+        if (!at) return "—";
+        const seconds = Math.max(0, Math.floor((Number(now || Date.now()) - at) / 1000));
+        if (seconds < 1) return "şimdi";
+        if (seconds < 60) return seconds + " sn önce";
+        if (seconds < 3600) return Math.floor(seconds / 60) + " dk önce";
+        if (seconds < 86400) return Math.floor(seconds / 3600) + " sa önce";
+        return Math.floor(seconds / 86400) + " gün önce";
+    }
+
+    function formatAgoShort(timestamp, now) {
+        const at = Number(timestamp || 0);
+        if (!at) return "";
+        const seconds = Math.max(0, Math.floor((Number(now || Date.now()) - at) / 1000));
+        if (seconds < 1) return "şimdi";
+        if (seconds < 60) return seconds + " sn";
+        if (seconds < 3600) return Math.floor(seconds / 60) + " dk";
+        if (seconds < 86400) return Math.floor(seconds / 3600) + " sa";
+        return Math.floor(seconds / 86400) + " gün";
+    }
+
+    function formatBytes(bytes) {
+        const value = Math.max(0, Number(bytes) || 0);
+        if (value < 1024) return value + " B";
+        if (value < 1024 * 1024) return Math.round(value / 1024) + " KB";
+        return (Math.round(value / 1024 / 1024 * 10) / 10).toString().replace(".", ",") + " MB";
+    }
+
+    function compareVersions(installed, published) {
+        const a = String(installed || "").split(".").map(Number);
+        const b = String(published || "").split(".").map(Number);
+        if (a.some(Number.isNaN) || b.some(Number.isNaN) || !a.length || !b.length) return null;
+        const length = Math.max(a.length, b.length);
+        for (let i = 0; i < length; i += 1) {
+            const diff = (b[i] || 0) - (a[i] || 0);
+            if (diff) return diff > 0 ? 1 : -1;
+        }
+        return 0;
+    }
+
+    function fold(text) {
+        return String(text || "").replace(/İ/g, "i").replace(/I/g, "ı").toLocaleLowerCase("tr").replace(/ı/g, "i").replace(/[çğöşü]/g, ch => ({ "ç": "c", "ğ": "g", "ö": "o", "ş": "s", "ü": "u" })[ch]);
+    }
+
+    // The default list (empty query or "koppy") is the four core commands; extra tools only match by their own words.
+    function matchCommands(commands, query) {
+        const q = fold(query).trim();
+        if (!q || q === "koppy") return commands.filter(item => item.core);
+        return commands.filter(item => fold(item.label + " " + (item.words || "")).includes(q) || (item.core && "koppy".startsWith(q)));
+    }
+
+    function statusModel(input) {
+        const o = input || {};
+        const state = o.bridgeState || "unknown";
+        const label = "Köprü " + (BRIDGE_LABELS[state] || BRIDGE_LABELS.unknown);
+        const ago = formatAgoShort(o.lastCopyAt, o.now);
+        const copy = ago ? "Son kopya " + ago : "Son kopya yok";
+        const installed = String(o.installedVersion || "");
+        const cmp = o.latestVersion ? compareVersions(installed, o.latestVersion) : null;
+        const version = !installed ? "" : cmp === 0 ? installed + " güncel" : cmp === 1 ? o.latestVersion + " hazır" : installed;
+        if (state === "closed") return { mode: "problem", text: [label, copy].join(" · "), action: "reconnect", actionLabel: "Yeniden bağlan" };
+        if (state === "key-stale" || state === "no-token") return { mode: "problem", text: [label, copy].join(" · "), action: "key", actionLabel: "Anahtarı gir" };
+        if (cmp === 1) return { mode: "update", text: [label, copy, version].filter(Boolean).join(" · "), action: "reload", actionLabel: "Yenile" };
+        return { mode: "ok", text: [label, copy, version].filter(Boolean).join(" · "), action: null, actionLabel: "" };
     }
 
     function create(doc, tag, className, text) {
@@ -62,6 +133,47 @@
         if (text != null) element.textContent = text;
         return element;
     }
+
+    const STYLE = `
+        :host { all: initial; }
+        *, *::before, *::after { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        .panel { position: fixed; right: 20px; top: 82px; width: min(284px, calc(100vw - 32px)); transform: translateY(-4px); opacity: 0; pointer-events: none; color: #f5f5f7; background: #1c1c1e; border: 1px solid #3a3a3c; border-radius: 12px; max-height: calc(100vh - 100px); overflow-y: auto; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; transition: opacity 140ms ease, transform 140ms ease; }
+        .panel.open { opacity: 1; transform: none; pointer-events: auto; } .panel.dragging { transition: none; }
+        button, input { appearance: none; font: inherit; color: inherit; }
+        button { cursor: pointer; }
+        .header { display: flex; align-items: center; gap: 6px; padding: 12px 12px 10px 14px; }
+        .title { display: flex; min-width: 0; margin-right: auto; align-items: center; gap: 8px; cursor: grab; user-select: none; touch-action: none; } .panel.dragging .title { cursor: grabbing; }
+        .mark { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 5px; background: #3a3a3c; font-size: 12px; font-weight: 700; }
+        .brand { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+        .kbd { height: 22px; padding: 0 7px; border: 1px solid #3a3a3c; border-radius: 6px; background: transparent; color: #8e8e93; font-size: 11px; } .kbd:hover { color: #f5f5f7; border-color: #636366; }
+        .icon { width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #8e8e93; font-size: 19px; line-height: 1; } .icon:hover { color: #f5f5f7; background: #2c2c2e; }
+        .palette { margin: 0 12px 8px; border: 1px solid #3a3a3c; border-radius: 8px; background: #161618; }
+        .palette-input { display: block; width: 100%; height: 34px; padding: 0 10px; border: 0; border-bottom: 1px solid #3a3a3c; border-radius: 8px 8px 0 0; background: transparent; color: #f5f5f7; font-size: 13px; outline: 0; } .palette-input::placeholder { color: #636366; }
+        .palette:focus-within { border-color: ${ACCENT}; }
+        .cmds { margin: 0; padding: 4px; list-style: none; }
+        .cmd { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 5px; color: #d1d1d6; cursor: default; } .cmd[aria-selected="true"] { background: ${ACCENT}; color: #fff; } .cmd.none { color: #8e8e93; }
+        .cmd-hint { color: #8e8e93; font-size: 11px; font-variant-numeric: tabular-nums; } .cmd[aria-selected="true"] .cmd-hint { color: rgba(255,255,255,.75); }
+        .bundle { padding: 4px 14px 10px; }
+        .grid { display: grid; grid-template-columns: repeat(3, 56px); gap: 6px; margin: 0; padding: 0; list-style: none; }
+        .tile { position: relative; width: 56px; height: 56px; border-radius: 6px; overflow: hidden; background: #2c2c2e; }
+        .thumb { display: block; width: 56px; height: 56px; object-fit: cover; cursor: grab; -webkit-user-drag: element; } .thumb[data-broken="true"] { opacity: .3; }
+        .remove { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 9px; background: rgba(28,28,30,.85); color: #f5f5f7; font-size: 13px; line-height: 18px; opacity: 0; } .tile:hover .remove, .remove:focus-visible { opacity: 1; } .remove:hover { background: #1c1c1e; }
+        .empty { display: grid; gap: 2px; min-height: 56px; padding: 14px 0 6px; align-content: center; } .empty strong { font-size: 14px; font-weight: 600; } .empty span { color: #8e8e93; font-size: 12px; }
+        .foot { display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin-top: 6px; color: #a1a1a6; font-size: 12px; font-variant-numeric: tabular-nums; }
+        .link { padding: 2px 0; border: 0; background: transparent; color: ${ACCENT}; font-size: 12px; } .link:hover { text-decoration: underline; }
+        .line { display: flex; width: 100%; min-height: 32px; align-items: center; gap: 8px; margin: 0; padding: 7px 14px; border: 0; border-top: 1px solid #3a3a3c; background: transparent; color: #a1a1a6; font-size: 11.5px; text-align: left; font-variant-numeric: tabular-nums; }
+        .line-text { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .line-action { flex: none; text-decoration: underline; }
+        .line.problem { color: #ff6961; } .line.update { color: #f5f5f7; } button.line { cursor: pointer; } button.line:hover { background: #232325; }
+        .switches { border-top: 1px solid #3a3a3c; padding: 2px 14px 6px; }
+        .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; } .row + .row { border-top: 1px solid #2c2c2e; }
+        .row-label { font-size: 13px; }
+        .sw { position: relative; flex: none; width: 36px; height: 22px; padding: 0; border: 0; border-radius: 11px; background: #48484a; transition: background 120ms ease; } .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform 120ms ease; }
+        .sw[aria-checked="true"] { background: ${ACCENT}; } .sw[aria-checked="true"]::after { transform: translateX(14px); }
+        button:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 2px; } .line:focus-visible { outline-offset: -2px; }
+        @media (max-width: 600px) { .panel { right: 8px; left: 8px; top: auto; bottom: 8px; width: auto; } .panel.manual { right: auto; bottom: auto; } }
+        @media (prefers-reduced-motion: reduce) { .panel, .sw, .sw::after { transition: none; } }
+    `;
 
     function install(options) {
         const settings = options || {};
@@ -75,14 +187,29 @@
         let host;
         let root;
         let panel;
-        let status;
+        let body;
+        let palette;
+        let paletteInput;
+        let paletteList;
+        let lineNode;
         let isOpen = false;
-        let closeTimer;
-        let statusMessage = "Son Kopyalar tutulur · ▣ rozeti gerçek çoklu panoya yazar";
-        let statusError = false;
-        let isPinned = false;
-        let activeTab = "control";
+        let paletteOpen = false;
+        let paletteIndex = 0;
+        let paletteVisible = [];
+        let flash = null;
+        let flashTimer;
+        let lastModifier = null;
+        let stackOnCopy = typeof settings.getStackOnCopy === "function" ? settings.getStackOnCopy() !== false : true;
+        let bridgeInfo = { state: "unknown", count: null, bytes: 0, items: null, text: "" };
+        let latestVersion = null;
+        let latestFetchedAt = 0;
+        let statusSeq = 0;
+        let tickTimer;
+        let tickCount = 0;
+        let refreshTimer;
         let drag;
+        let returnFocus = null;
+        const thumbs = new Map(); // tile key -> { blob, url, thumb }
         let stackState = typeof settings.getStackState === "function"
             ? settings.getStackState()
             : { enabled: false, count: 0, bytes: 0, maxItems: 10, maxBytes: 150 * 1024 * 1024 };
@@ -90,7 +217,7 @@
         if (typeof settings.onStackChange === "function") {
             settings.onStackChange(nextState => {
                 stackState = nextState || stackState;
-                if (isOpen) render();
+                if (isOpen) { renderBody(); scheduleBridgeRefresh(); }
             });
         }
 
@@ -101,343 +228,410 @@
         function save(values) {
             const entries = Object.entries(values || {});
             if (!entries.length) return false;
-            for (const [key, value] of entries) {
+            for (const [key] of entries) {
                 if (!config.fields || !config.fields[key]) return false;
             }
             entries.forEach(([key, value]) => config.set(key, value));
-            const saved = config.save();
-            if (saved === false) return false;
-            return true;
+            return config.save() !== false;
         }
 
-        function refreshVisibleFloatBar() {
-            const bar = typeof settings.getFloatBar === "function" ? settings.getFloatBar() : null;
-            if (bar && bar.shown && bar.data && typeof bar.setPosition === "function") bar.setPosition();
+        function localItems() {
+            return typeof settings.getStackItems === "function" ? (settings.getStackItems() || []) : [];
         }
 
-        function refreshVisiblePreview() {
-            const preview = typeof settings.getPreview === "function" ? settings.getPreview() : null;
-            if (!preview || preview.removed || !preview.preview) return false;
-            if (preview.following && typeof preview.followPos === "function") preview.followPos();
-            else if (typeof preview.initMaxSize === "function") preview.initMaxSize();
-            if (typeof preview.keepScreenInside === "function") preview.keepScreenInside();
-            return true;
+        // One list of tiles: the bridge's shared bundle when it has items, else this page's own bundle.
+        function tiles() {
+            if (bridgeInfo.state === "connected" && Array.isArray(bridgeInfo.items) && bridgeInfo.items.length) {
+                return bridgeInfo.items.map(item => ({ key: "b:" + item.id, source: "bridge", id: item.id, name: item.name || "koppy.png", bytes: Number(item.bytes) || 0 }));
+            }
+            return localItems().map(item => ({ key: "l:" + item.key, source: "local", id: item.key, name: item.name || "koppy.png", bytes: Number(item.bytes) || 0, blob: item.blob }));
         }
 
-        function setStatus(message, error) {
-            statusMessage = message;
-            statusError = Boolean(error);
-            if (!status) return;
-            status.textContent = statusMessage;
-            status.dataset.error = String(statusError);
-            clearTimeout(closeTimer);
+        function lastCopyAt() { return typeof settings.getLastCopyAt === "function" ? Number(settings.getLastCopyAt() || 0) : 0; }
+
+        function setFlash(text, error) {
+            flash = { text, error: Boolean(error) };
+            clearTimeout(flashTimer);
+            flashTimer = win && win.setTimeout ? win.setTimeout(() => { flash = null; updateLine(); }, 4000) : null;
+            updateLine();
         }
 
-        function addSwitch(container, label, hint, active, onChange) {
-            const row = create(doc, "div", "switch-row");
-            const copy = create(doc, "div", "switch-copy");
-            copy.append(create(doc, "strong", "", label), create(doc, "small", "", hint));
-            const control = create(doc, "button", "switch", active ? "Açık" : "Kapalı");
+        function releaseFocus() {
+            const active = root && root.activeElement;
+            if (active && typeof active.blur === "function") active.blur();
+        }
+
+        function openSettings() {
+            releaseFocus();
+            hide();
+            if (typeof settings.openFullSettings === "function") settings.openFullSettings("control");
+        }
+
+        // ---- thumbnails ---------------------------------------------------------------------------
+        // The tile shows the real file (object URL): a native image drag from the strip then carries the
+        // original bytes, never a downsampled copy. If a strict page CSP blocks blob: images, fall back to a data URL.
+        function ensureThumb(tile, img) {
+            let entry = thumbs.get(tile.key);
+            const show = () => {
+                img.dataset.dragUrl = entry.url || "";
+                img.addEventListener("error", () => {
+                    if (entry.dataUrl || typeof FileReader === "undefined") { img.dataset.broken = "true"; return; }
+                    const reader = new FileReader();
+                    reader.onload = () => { entry.dataUrl = String(reader.result); if (img.isConnected) img.src = entry.dataUrl; };
+                    reader.readAsDataURL(entry.blob);
+                }, { once: true });
+                img.src = entry.dataUrl || entry.url;
+            };
+            const fill = blob => {
+                if (!blob) return;
+                entry = thumbs.get(tile.key) || { blob, url: null, dataUrl: null };
+                entry.blob = blob;
+                if (!entry.url && typeof URL !== "undefined" && URL.createObjectURL) entry.url = URL.createObjectURL(blob);
+                thumbs.set(tile.key, entry);
+                if (img.isConnected) show();
+            };
+            if (entry) return show();
+            if (tile.blob) return fill(tile.blob);
+            if (typeof settings.getBridgeFile === "function") {
+                Promise.resolve().then(() => settings.getBridgeFile(tile.id)).then(fill).catch(() => { img.dataset.broken = "true"; });
+            }
+        }
+
+        function pruneThumbs(live) {
+            for (const [key, entry] of thumbs) {
+                if (live.has(key)) continue;
+                if (entry.url && URL.revokeObjectURL) URL.revokeObjectURL(entry.url);
+                thumbs.delete(key);
+            }
+        }
+
+        function dragStart(event, tile, img) {
+            const dt = event.dataTransfer;
+            if (!dt) return;
+            const entry = thumbs.get(tile.key);
+            const url = entry && entry.url || img.dataset.dragUrl;
+            const type = entry && entry.blob && entry.blob.type || "image/png";
+            const name = /\.(png|jpe?g|webp|gif)$/i.test(tile.name) ? tile.name : tile.name + ".png";
+            dt.effectAllowed = "copy";
+            if (url) {
+                try { dt.setData("DownloadURL", type + ":" + name + ":" + url); } catch (_) { /* Gecko: native image drag below */ }
+            }
+            try { if (dt.setDragImage) dt.setDragImage(img, 28, 28); } catch (_) { /* optional */ }
+        }
+
+        // ---- removal -------------------------------------------------------------------------------
+        function removeTile(tile) {
+            if (tile.source === "bridge") {
+                if (typeof settings.removeBridgeItem === "function") {
+                    Promise.resolve().then(() => settings.removeBridgeItem(tile.id)).then(refreshBridge).catch(() => setFlash("Köprüden kaldırılamadı", true));
+                }
+                if (typeof settings.removeStackItem === "function") stackState = settings.removeStackItem({ name: tile.name }) || stackState;
+                bridgeInfo.items = (bridgeInfo.items || []).filter(item => item.id !== tile.id);
+            } else if (typeof settings.removeStackItem === "function") {
+                stackState = settings.removeStackItem({ key: tile.id }) || stackState;
+            }
+            renderBody();
+        }
+
+        function clearAll() {
+            if (typeof settings.clearStack === "function") stackState = settings.clearStack() || stackState;
+            bridgeInfo.items = bridgeInfo.state === "connected" ? [] : bridgeInfo.items;
+            bridgeInfo.count = bridgeInfo.state === "connected" ? 0 : bridgeInfo.count;
+            if (typeof settings.clearBridgeStack === "function") {
+                Promise.resolve().then(() => settings.clearBridgeStack()).then(refreshBridge).catch(() => setFlash("Köprüdeki demet temizlenemedi", true));
+            }
+            renderBody();
+        }
+
+        // ---- status line ---------------------------------------------------------------------------
+        function model() {
+            return statusModel({
+                bridgeState: bridgeInfo.state, lastCopyAt: lastCopyAt(), now: Date.now(),
+                installedVersion: settings.installedVersion, latestVersion,
+            });
+        }
+
+        function runAction(action) {
+            if (action === "reconnect") { setFlash("Köprüye bağlanılıyor…"); refreshBridge().then(() => { if (bridgeInfo.state === "connected") setFlash("Köprü bağlandı"); else setFlash("Köprü yanıt vermedi", true); }); }
+            else if (action === "key") openSettings();
+            else if (action === "reload") { if (typeof settings.reload === "function") settings.reload(); else win.location.reload(); }
+        }
+
+        function renderLine() {
+            const status = model();
+            const shown = flash ? { mode: flash.error ? "problem" : "ok", text: flash.text, action: null, actionLabel: "" } : status;
+            const actionable = Boolean(shown.action);
+            const node = create(doc, actionable ? "button" : "div", "line " + shown.mode);
+            if (actionable) { node.type = "button"; node.dataset.action = shown.action; }
+            else { node.setAttribute("role", "status"); node.setAttribute("aria-live", "polite"); }
+            node.dataset.focusKey = "line";
+            node.dataset.line = "true";
+            const text = create(doc, "span", "line-text", shown.text);
+            node.append(text);
+            if (actionable) {
+                node.append(create(doc, "span", "line-action", shown.actionLabel));
+                node.setAttribute("aria-label", shown.text + ". " + shown.actionLabel);
+                node.addEventListener("click", event => { if (isUserEvent(event)) runAction(shown.action); });
+            }
+            if (bridgeInfo.text) node.title = bridgeInfo.text;
+            return node;
+        }
+
+        // In-place refresh: the line text ticks every second without touching focus.
+        function updateLine() {
+            if (!body || !lineNode || !lineNode.isConnected) return;
+            const next = renderLine();
+            const same = lineNode.className === next.className && lineNode.tagName === next.tagName;
+            if (same) {
+                const focused = root.activeElement === lineNode;
+                lineNode.replaceChildren(...next.childNodes);
+                lineNode.title = next.title;
+                if (next.getAttribute("aria-label")) lineNode.setAttribute("aria-label", next.getAttribute("aria-label")); else lineNode.removeAttribute("aria-label");
+                if (focused) lineNode.focus({ preventScroll: true });
+                // swap handlers only when the action changed
+                if (lineNode.dataset.action !== next.dataset.action) { lineNode.replaceWith(next); lineNode = next; }
+                else if (next.dataset.action) { lineNode.onclick = () => runAction(next.dataset.action); }
+            } else {
+                const focused = root.activeElement === lineNode;
+                lineNode.replaceWith(next);
+                lineNode = next;
+                if (focused && next.focus) next.focus({ preventScroll: true });
+            }
+        }
+
+        // ---- body ----------------------------------------------------------------------------------
+        function renderBody() {
+            if (!root || !body) return;
+            const focused = root.activeElement;
+            const focusKey = focused && focused.dataset ? focused.dataset.focusKey : "";
+            body.textContent = "";
+
+            const list = tiles();
+            pruneThumbs(new Set(list.map(tile => tile.key)));
+            const section = create(doc, "section", "bundle");
+            section.setAttribute("aria-label", "Demet");
+            if (!list.length) {
+                const empty = create(doc, "div", "empty");
+                empty.append(create(doc, "strong", "", "Henüz kopya yok"), create(doc, "span", "", stackOnCopy ? "Görselin üzerinde ⌘C — demete eklenir." : "Demete ekleme kapalı — ⌘C yalnız panoya kopyalar."));
+                section.appendChild(empty);
+            } else {
+                const grid = create(doc, "ul", "grid");
+                grid.setAttribute("aria-label", "Demetteki görseller");
+                list.forEach((tile, index) => {
+                    const cellNode = create(doc, "li", "tile");
+                    cellNode.dataset.key = tile.key;
+                    const img = create(doc, "img", "thumb");
+                    img.alt = (index + 1) + ". görsel · " + formatBytes(tile.bytes);
+                    img.draggable = true;
+                    img.addEventListener("dragstart", event => dragStart(event, tile, img));
+                    const remove = create(doc, "button", "remove", "×");
+                    remove.type = "button";
+                    remove.dataset.focusKey = "rm-" + tile.key;
+                    remove.setAttribute("aria-label", (index + 1) + ". görseli demetten çıkar");
+                    remove.addEventListener("click", event => { if (isUserEvent(event)) removeTile(tile); });
+                    cellNode.append(img, remove);
+                    grid.appendChild(cellNode);
+                    ensureThumb(tile, img);
+                });
+                section.appendChild(grid);
+            }
+            const total = list.reduce((sum, tile) => sum + tile.bytes, 0);
+            const foot = create(doc, "div", "foot");
+            const summary = create(doc, "span", "summary", list.length ? list.length + " görsel · " + formatBytes(total) : "0 görsel");
+            summary.dataset.cell = "stack";
+            foot.appendChild(summary);
+            if (list.length) {
+                const clear = create(doc, "button", "link", "Temizle");
+                clear.type = "button";
+                clear.dataset.focusKey = "clear";
+                clear.setAttribute("aria-label", "Demeti temizle");
+                clear.addEventListener("click", event => { if (isUserEvent(event)) clearAll(); });
+                foot.appendChild(clear);
+            }
+            section.appendChild(foot);
+            body.appendChild(section);
+
+            lineNode = renderLine();
+            body.appendChild(lineNode);
+
+            const switches = create(doc, "section", "switches");
+            switches.setAttribute("aria-label", "Davranış");
+            const modifier = MODIFIERS.find(item => item.id === activeModifier(prefs)) || MODIFIERS[3];
+            switches.appendChild(switchRow("preview", "Önizleme " + modifier.label + " basılı", previewEnabled(prefs), () => {
+                const on = previewEnabled(prefs);
+                if (on) lastModifier = activeModifier(prefs);
+                const wanted = on ? null : (lastModifier || "command");
+                const values = {};
+                MODIFIERS.forEach(item => { values["floatBar.globalkeys." + item.id] = item.id === wanted; });
+                if (save(values)) renderBody(); else setFlash("Kaydedilemedi; değişiklik uygulanmadı", true);
+            }, "Kapalıyken hiçbir tuş önizleme açmaz; ⌘C etkilenmez"));
+            switches.appendChild(switchRow("stack", "Kopyalarken demete ekle", stackOnCopy, () => {
+                stackOnCopy = !stackOnCopy;
+                if (typeof settings.setStackOnCopy === "function") settings.setStackOnCopy(stackOnCopy);
+                renderBody();
+            }, "Kapalıyken ⌘C yalnız panoya kopyalar"));
+            body.appendChild(switches);
+
+            if (focusKey) {
+                const target = root.querySelector('[data-focus-key="' + focusKey + '"]');
+                if (target && !target.disabled && typeof target.focus === "function") target.focus({ preventScroll: true });
+            }
+        }
+
+        function switchRow(key, label, on, onToggle, hint) {
+            const item = create(doc, "div", "row");
+            const text = create(doc, "span", "row-label", label);
+            text.id = "row-" + key;
+            const control = create(doc, "button", "sw");
             control.type = "button";
+            control.dataset.focusKey = "sw-" + key;
             control.setAttribute("role", "switch");
-            control.setAttribute("aria-checked", String(active));
-            control.addEventListener("click", event => {
-                if (!isUserEvent(event)) return;
-                onChange();
-            });
-            row.append(copy, control);
-            container.appendChild(row);
+            control.setAttribute("aria-checked", String(on));
+            control.setAttribute("aria-labelledby", text.id);
+            control.title = hint;
+            control.addEventListener("click", event => { if (isUserEvent(event)) onToggle(); });
+            item.append(text, control);
+            return item;
         }
 
-        function addTool(container, label, title, action) {
-            if (typeof action !== "function") return;
-            const button = create(doc, "button", "text-button", label);
-            button.type = "button";
-            button.title = title;
-            button.addEventListener("click", event => {
-                if (!isUserEvent(event)) return;
-                Promise.resolve(action()).then(result => {
-                    if (result === false) setStatus(label + " için uygun içerik yok", true);
-                    else { setStatus(title); render(); }
-                }).catch(() => setStatus(label + " açılamadı", true));
-            });
-            container.appendChild(button);
-        }
-
-        function render() {
-            if (!root) return;
-            panel.textContent = "";
-            const header = create(doc, "header", "header");
-            const title = create(doc, "div", "title");
-            title.title = "Sürükleyerek konumlandır";
-            title.append(create(doc, "span", "mark", "K"), create(doc, "div", "title-copy"));
-            title.lastChild.append(create(doc, "strong", "", "Kontrol Merkezi"), create(doc, "small", "", "canlı ayarlar ve araçlar"));
-            title.addEventListener("pointerdown", beginDrag);
-            const recentCopies = stackState.count >= 2
-                ? create(doc, "button", "recent-copies", "Son " + stackState.count)
-                : null;
-            if (recentCopies) {
-                recentCopies.type = "button";
-                recentCopies.setAttribute("aria-label", "Son " + stackState.count + " görseli tek yapıştırma için panoya koy");
-                recentCopies.title = "Mouse yanındaki ▣ rozetiyle aynı işlem";
-                recentCopies.addEventListener("click", event => {
-                    if (!isUserEvent(event)) return;
-                    if (typeof settings.acceptRecentCopies === "function") stackState = settings.acceptRecentCopies() || stackState;
-                    setStatus(stackState.delivering
-                        ? "Son " + stackState.count + " görsel panoya aktarılıyor…"
-                        : stackState.accepted
-                            ? "Son " + stackState.count + " görsel panoda · tek ⌘V ile yapıştır"
-                            : "Son " + stackState.count + " görsel panoya hazırlanıyor…");
-                    render();
-                });
-            }
-            const stackClear = stackState.count && typeof settings.clearStack === "function"
-                ? create(doc, "button", "stack-clear", "×")
-                : null;
-            if (stackClear) {
-                stackClear.type = "button";
-                stackClear.title = "Son Kopyalar'ı temizle; sistem panosuna dokunmaz";
-                stackClear.setAttribute("aria-label", "Son Kopyalar'ı temizle; sistem panosuna dokunmaz");
-                stackClear.addEventListener("click", event => {
-                    if (!isUserEvent(event)) return;
-                    stackState = settings.clearStack() || stackState;
-                    setStatus("Son Kopyalar temizlendi · pano aynen korundu");
-                    render();
-                });
-            }
-            const pin = create(doc, "button", "pin", isPinned ? "Sabit" : "Sabitle");
-            pin.type = "button";
-            pin.title = isPinned ? "Sabitlemeyi kaldır" : "Paneli sabitle";
-            pin.setAttribute("aria-label", pin.title);
-            pin.setAttribute("aria-pressed", String(isPinned));
-            pin.addEventListener("click", event => {
-                if (!isUserEvent(event)) return;
-                isPinned = !isPinned;
-                setStatus(isPinned
-                    ? "Panel sabitlendi · sayfada denerken açık kalır"
-                    : "Panel serbest · sayfaya tıklayınca kapanır");
-                render();
-            });
-            const close = create(doc, "button", "icon", "×");
-            close.type = "button";
-            close.title = "Kapat";
-            close.setAttribute("aria-label", "Canlı kontrolü kapat");
-            close.addEventListener("click", hide);
-            header.append(title, ...(recentCopies ? [recentCopies] : []), ...(stackClear ? [stackClear] : []), pin, close);
-            panel.appendChild(header);
-
-            const tabs = create(doc, "nav", "tabs");
-            [
-                { id: "control", label: "Kontrol" },
-                { id: "behavior", label: "Davranış" },
-                { id: "tools", label: "Araçlar" },
-            ].forEach(item => {
-                const button = create(doc, "button", "tab", item.label);
-                button.type = "button";
-                button.setAttribute("aria-pressed", String(activeTab === item.id));
-                button.addEventListener("click", event => {
-                    if (!isUserEvent(event)) return;
-                    activeTab = item.id;
-                    render();
-                });
-                tabs.appendChild(button);
-            });
-            panel.appendChild(tabs);
-
-            if (activeTab === "control") {
-                const selectedModifier = MODIFIERS.find(item => item.id === activeModifier(prefs)) || MODIFIERS[3];
-                const modifierCard = card("Önizleme tuşu", "Önizleme: " + selectedModifier.name + " (" + selectedModifier.label + ") basılı · Kopya: ⌘C.");
-                const modifierGroup = create(doc, "div", "segmented four");
-                MODIFIERS.forEach(item => {
-                    const button = create(doc, "button", "key", item.label);
-                    button.type = "button";
-                    button.title = item.name;
-                    button.setAttribute("aria-label", item.name + " ile önizleme");
-                    button.setAttribute("aria-pressed", String(activeModifier(prefs) === item.id));
-                    button.addEventListener("click", event => {
-                        if (!isUserEvent(event)) return;
-                        const values = {};
-                        MODIFIERS.forEach(modifier => { values["floatBar.globalkeys." + modifier.id] = modifier.id === item.id; });
-                        if (save(values)) {
-                            setStatus(item.name + " seçildi · sonraki hover’da hazır");
-                            render();
-                        } else setStatus("Kaydedilemedi; değişiklik uygulanmadı", true);
+        // ---- command list (⌘K) ---------------------------------------------------------------------
+        function commands() {
+            const count = tiles().length;
+            return [
+                { id: "clear", label: "Demeti temizle", hint: count ? count + " görsel" : "boş", words: "temizle sil bosalt", core: true, run: () => { if (count) clearAll(); setFlash(count ? "Demet temizlendi · pano aynen korundu" : "Demet zaten boş"); } },
+                { id: "bridge", label: "Köprüyü test et", hint: "", words: "baglanti kopru hud", core: true, run: () => {
+                    setFlash("Köprü sınanıyor…");
+                    refreshBridge().then(() => {
+                        if (bridgeInfo.state === "connected") setFlash("Köprü çalışıyor" + (Number.isInteger(bridgeInfo.count) ? " · demette " + bridgeInfo.count + " görsel" : ""));
+                        else setFlash("Köprü " + (BRIDGE_LABELS[bridgeInfo.state] || "…").toLowerCase() + (bridgeInfo.text ? " — " + bridgeInfo.text : ""), true);
                     });
-                    modifierGroup.appendChild(button);
-                });
-                modifierCard.appendChild(modifierGroup);
-                panel.appendChild(modifierCard);
+                } },
+                { id: "update", label: "Sürümü kontrol et", hint: settings.installedVersion || "", words: "guncelle guncelleme surum versiyon", core: true, run: () => {
+                    if (typeof settings.openUpdate !== "function") return setFlash("Sürüm denetimi kullanılamıyor", true);
+                    setFlash("Yayın kontrol ediliyor…");
+                    Promise.resolve().then(() => settings.openUpdate()).then(text => setFlash(text), () => setFlash("yayın okunamadı", true));
+                } },
+                { id: "settings", label: "Tüm ayarlar", hint: "", words: "ayar tercih", core: true, run: openSettings },
+            ];
+        }
 
-                const previewCard = card("Süzülen preview boyutu", "Büyük görseller ekrana taşmadan aynı oranı korur.");
-                const sizeGroup = create(doc, "div", "segmented sizes");
-                SIZES.forEach(item => {
-                    const button = create(doc, "button", "text-button", item.label);
-                    button.type = "button";
-                    button.setAttribute("aria-pressed", String(activeSize(prefs) === item.id));
-                    button.addEventListener("click", event => {
-                        if (!isUserEvent(event)) return;
-                        if (save({
-                            "floatBar.previewMaxSizeW": item.width,
-                            "floatBar.previewMaxSizeH": item.height,
-                        })) {
-                            const changed = refreshVisiblePreview();
-                            setStatus(changed ? "Preview şimdi yeniden ölçülendi" : item.label + " seçildi · sonraki hover’da hazır");
-                            render();
-                        } else setStatus("Kaydedilemedi; değişiklik uygulanmadı", true);
-                    });
-                    sizeGroup.appendChild(button);
-                });
-                previewCard.appendChild(sizeGroup);
-                panel.appendChild(previewCard);
-
-                const positionCard = card("Araç çubuğu", "Aktif görseldeki düğmeler burada görünür.");
-                const positionRow = create(doc, "label", "select-row");
-                positionRow.append(create(doc, "span", "", "Konum"));
-                const position = create(doc, "select", "position-select");
-                position.setAttribute("aria-label", "Araç çubuğu konumu");
-                POSITIONS.forEach(item => {
-                    const option = create(doc, "option", "", item.label);
-                    option.value = item.value;
-                    option.selected = prefs.floatBar.position === item.value;
-                    position.appendChild(option);
-                });
-                position.addEventListener("change", event => {
-                    if (!isUserEvent(event)) return;
-                    if (save({ "floatBar.position": position.value })) {
-                        refreshVisibleFloatBar();
-                        setStatus(position.options[position.selectedIndex].textContent + " seçildi");
-                    } else setStatus("Kaydedilemedi; değişiklik uygulanmadı", true);
-                });
-                positionRow.appendChild(position);
-                positionCard.appendChild(positionRow);
-                panel.appendChild(positionCard);
-            }
-
-            if (activeTab === "behavior") {
-                const previewBehavior = card("Preview davranışı", "Hover deneyimini bozmadan ayarlanır.");
-                addSwitch(previewBehavior, "Mouse’u takip et", "Preview imlecin yanında kalır.", Boolean(prefs.floatBar.globalkeys.previewFollowMouse), () => {
-                    if (save({ "floatBar.globalkeys.previewFollowMouse": !prefs.floatBar.globalkeys.previewFollowMouse })) {
-                        setStatus("Preview takip davranışı güncellendi"); render();
-                    } else setStatus("Kaydedilemedi; değişiklik uygulanmadı", true);
-                });
-                addSwitch(previewBehavior, "Tuşu bırakınca kapat", "Kapalıysa preview sabit kalır.", Boolean(prefs.floatBar.globalkeys.closeAfterPreview), () => {
-                    if (save({ "floatBar.globalkeys.closeAfterPreview": !prefs.floatBar.globalkeys.closeAfterPreview })) {
-                        setStatus("Preview kapanış davranışı güncellendi"); render();
-                    } else setStatus("Kaydedilemedi; değişiklik uygulanmadı", true);
-                });
-                panel.appendChild(previewBehavior);
-
-                const hoverCard = card("Hover hızı", "Araç çubuğunun açılış ve kapanış ritmi.");
-                const speedGroup = create(doc, "div", "segmented speeds");
-                [
-                    { label: "Anında", show: 0, hide: 160 },
-                    { label: "Dengeli", show: 100, hide: 566 },
-                    { label: "Sakin", show: 260, hide: 720 },
-                ].forEach(item => {
-                    const button = create(doc, "button", "text-button", item.label);
-                    button.type = "button";
-                    const active = Number(prefs.floatBar.showDelay) === item.show && Number(prefs.floatBar.hideDelay) === item.hide;
-                    button.setAttribute("aria-pressed", String(active));
-                    button.addEventListener("click", event => {
-                        if (!isUserEvent(event)) return;
-                        if (save({ "floatBar.showDelay": item.show, "floatBar.hideDelay": item.hide })) {
-                            setStatus(item.label + " hover hızı seçildi"); render();
-                        } else setStatus("Kaydedilemedi; değişiklik uygulanmadı", true);
-                    });
-                    speedGroup.appendChild(button);
-                });
-                hoverCard.appendChild(speedGroup);
-                panel.appendChild(hoverCard);
-
-                const barBehavior = card("Araç çubuğu", "Görselin üstünde veya dışında konumlanır.");
-                addSwitch(barBehavior, "Görselin dışında", "Düğmeler resmin üstünü kapatmaz.", Boolean(prefs.floatBar.stayOut), () => {
-                    if (save({ "floatBar.stayOut": !prefs.floatBar.stayOut })) {
-                        refreshVisibleFloatBar();
-                        setStatus("Araç çubuğu yerleşimi güncellendi"); render();
-                    } else setStatus("Kaydedilemedi; değişiklik uygulanmadı", true);
-                });
-                panel.appendChild(barBehavior);
-            }
-
-            if (activeTab === "tools") {
-                const siteCard = card("Bu sitede", "Yalnız açık sayfanın davranışını değiştirir.");
-                const siteTools = create(doc, "div", "segmented utilities");
-                addTool(siteTools, typeof settings.isFloatBarHidden === "function" && settings.isFloatBarHidden() ? "Simgeyi göster" : "Simgeyi gizle", "Bu sitede araç çubuğu görünürlüğünü değiştir", settings.toggleFloatBar);
-                addTool(siteTools, typeof settings.areShortcutsDisabled === "function" && settings.areShortcutsDisabled() ? "Kısayolları aç" : "Kısayolları kapat", "Bu sitede kısayolları değiştir", settings.toggleShortcuts);
-                siteCard.appendChild(siteTools);
-                panel.appendChild(siteCard);
-
-                const actionCard = card("Araçlar", "Geçici işi burada aç; ayarlar etkilenmez.");
-                const tools = create(doc, "div", "segmented utilities");
-                addTool(tools, "Galeri", "Galeri aç", settings.openGallery);
-                addTool(tools, "Birleştir", "Açık görselleri birleştir", settings.openStitcher);
-                addTool(tools, "Tanı", "Tanı özetini panoya kopyala", settings.copyDiagnostics);
-                actionCard.appendChild(tools);
-                panel.appendChild(actionCard);
-            }
-
-            const footer = create(doc, "footer", "footer");
-            if (typeof settings.openUpdate === "function") {
-                const updateCard = card("Güncelleme", "Kurulu sürüm: " + (settings.installedVersion || "bilinmiyor"));
-                const update = create(doc, "button", "update", "Sürümü kontrol et");
-                update.type = "button";
-                update.addEventListener("click", async event => {
-                    if (!isUserEvent(event)) return;
-                    update.disabled = true;
-                    setStatus("Yayın kontrol ediliyor…");
-                    try { setStatus(await settings.openUpdate()); }
-                    catch (_) { setStatus("yayın okunamadı", true); }
-                    finally { update.disabled = false; }
-                });
-                updateCard.appendChild(update);
-                updateCard.appendChild(create(doc, "p", "hint", "Tampermonkey güncellemeyi kendisi yapar; hemen istersen Tampermonkey menüsü → 'Kullanıcı betiği güncellemelerini denetle'"));
-                const copy = create(doc, "button", "copy-update-url", "URL'yi kopyala");
-                copy.type = "button";
-                copy.addEventListener("click", async event => {
-                    if (!isUserEvent(event)) return;
-                    try {
-                        await settings.copyUpdateUrl();
-                        setStatus("URL kopyalandı · kurulum bağlantısı panoda");
-                    } catch (_) { setStatus("URL kopyalanamadı", true); }
-                });
-                updateCard.appendChild(copy);
-                const raw = create(doc, "a", "raw-update", "sürüm bilgisini aç");
-                raw.href = settings.updateUrl || "#";
-                raw.style.cssText = "font-size:10px;margin-left:10px;color:#9facc6";
-                raw.addEventListener("click", event => {
-                    event.preventDefault();
-                    if (!isUserEvent(event)) return;
-                    try {
-                        settings.openRawUpdate();
-                        setStatus("Sürüm bilgisi açıldı · bu işlem güncelleme onayı değildir");
-                    } catch (_) { setStatus("Ham dosya açılamadı", true); }
-                });
-                updateCard.appendChild(raw);
-                panel.appendChild(updateCard);
-            }
-            const full = create(doc, "button", "full-settings", "Ayrıntılı ayarlar  →");
-            full.type = "button";
-            full.addEventListener("click", event => {
-                if (!isUserEvent(event)) return;
-                hide();
-                if (typeof settings.openFullSettings === "function") settings.openFullSettings(activeTab);
+        function renderPalette() {
+            if (!paletteList) return;
+            paletteVisible = matchCommands(commands(), paletteInput.value);
+            if (paletteIndex >= paletteVisible.length) paletteIndex = Math.max(0, paletteVisible.length - 1);
+            paletteList.textContent = "";
+            paletteVisible.forEach((item, index) => {
+                const option = create(doc, "li", "cmd");
+                option.id = "cmd-" + item.id;
+                option.setAttribute("role", "option");
+                option.setAttribute("aria-selected", String(index === paletteIndex));
+                option.append(create(doc, "span", "cmd-label", item.label), create(doc, "span", "cmd-hint", item.hint || ""));
+                option.addEventListener("mousemove", () => { if (paletteIndex !== index) { paletteIndex = index; markActive(); } });
+                option.addEventListener("click", event => { if (isUserEvent(event)) runCommand(item); });
+                paletteList.appendChild(option);
             });
-            footer.appendChild(full);
-            panel.appendChild(footer);
-
-            status = create(doc, "div", "status", statusMessage);
-            status.setAttribute("role", "status");
-            status.setAttribute("aria-live", "polite");
-            status.dataset.error = String(statusError);
-            panel.appendChild(status);
+            if (!paletteVisible.length) paletteList.appendChild(Object.assign(create(doc, "li", "cmd none", "Eşleşen komut yok"), {}));
+            const active = paletteVisible[paletteIndex];
+            if (active) paletteInput.setAttribute("aria-activedescendant", "cmd-" + active.id); else paletteInput.removeAttribute("aria-activedescendant");
         }
 
-        function card(title, description) {
-            const section = create(doc, "section", "card");
-            section.append(create(doc, "h2", "", title), create(doc, "p", "", description));
-            return section;
+        function markActive() {
+            [...paletteList.children].forEach((node, index) => node.setAttribute("aria-selected", String(index === paletteIndex)));
+            const active = paletteVisible[paletteIndex];
+            if (active) paletteInput.setAttribute("aria-activedescendant", "cmd-" + active.id);
         }
 
+        function runCommand(item) {
+            closePalette(item.id !== "settings");
+            item.run();
+        }
+
+        function openPalette() {
+            if (!palette) return;
+            returnFocus = root.activeElement;
+            paletteOpen = true;
+            palette.hidden = false;
+            panel.dataset.palette = "open";
+            paletteInput.value = "";
+            paletteIndex = 0;
+            renderPalette();
+            paletteInput.focus({ preventScroll: true });
+        }
+
+        function closePalette(restore) {
+            if (!paletteOpen) return;
+            paletteOpen = false;
+            palette.hidden = true;
+            panel.dataset.palette = "closed";
+            if (restore !== false) {
+                const target = returnFocus && returnFocus.isConnected ? returnFocus : root.querySelector('[data-focus-key="palette"]');
+                if (target && target.focus) target.focus({ preventScroll: true });
+            }
+            returnFocus = null;
+        }
+
+        function onPaletteKey(event) {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                if (!paletteVisible.length) return;
+                paletteIndex = (paletteIndex + (event.key === "ArrowDown" ? 1 : -1) + paletteVisible.length) % paletteVisible.length;
+                markActive();
+            } else if (event.key === "Enter") {
+                event.preventDefault();
+                if (!isUserEvent(event)) return;
+                const item = paletteVisible[paletteIndex];
+                if (item) runCommand(item);
+            } else if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                closePalette(true);
+            }
+        }
+
+        // ---- bridge / version refresh --------------------------------------------------------------
+        function refreshBridge() {
+            const seq = ++statusSeq;
+            if (typeof settings.getBridgeStatus !== "function") return Promise.resolve();
+            return Promise.resolve().then(() => settings.getBridgeStatus()).then(info => {
+                if (seq !== statusSeq || !info) return;
+                bridgeInfo = {
+                    state: info.state || "unknown", count: Number.isInteger(info.count) ? info.count : null,
+                    bytes: Number(info.bytes) || 0, items: Array.isArray(info.items) ? info.items : null, text: info.text || "",
+                };
+                if (isOpen) { renderBody(); }
+            }).catch(() => { if (seq === statusSeq) { bridgeInfo = { state: "closed", count: null, bytes: 0, items: null, text: "" }; if (isOpen) renderBody(); } });
+        }
+
+        function scheduleBridgeRefresh() {
+            if (!win || !win.setTimeout) return;
+            clearTimeout(refreshTimer);
+            refreshTimer = win.setTimeout(refreshBridge, 700);
+        }
+
+        function refreshStatus() {
+            refreshBridge();
+            const now = Date.now();
+            if (typeof settings.getLatestVersion === "function" && (!latestVersion || now - latestFetchedAt > 600000)) {
+                latestFetchedAt = now;
+                Promise.resolve().then(() => settings.getLatestVersion()).then(version => {
+                    latestVersion = version || null;
+                    updateLine();
+                }).catch(() => { latestFetchedAt = 0; });
+            }
+        }
+
+        function tick() {
+            clearTimeout(tickTimer);
+            if (!isOpen || !win || typeof win.setTimeout !== "function") return;
+            tickTimer = win.setTimeout(() => {
+                tickCount += 1;
+                updateLine();
+                if (tickCount % 5 === 0) refreshBridge();
+                tick();
+            }, 1000);
+        }
+
+        // ---- shell ---------------------------------------------------------------------------------
         function ensure() {
             if (host) return;
             host = doc.createElement("koppy-control-deck");
@@ -445,52 +639,81 @@
             Object.assign(host.style, { position: "fixed", inset: "0", zIndex: "2147483646", pointerEvents: "none" });
             root = host.attachShadow({ mode: "open" });
             const style = create(doc, "style");
-            style.textContent = `
-                :host { all: initial; }
-                *, *::before, *::after { box-sizing: border-box; }
-                .panel { position: fixed; right: 20px; top: 82px; width: min(340px, calc(100vw - 32px)); transform: scale(.98); transform-origin: top right; opacity: 0; pointer-events: none; color: #f4f7fb; background: #11151c; border: 1px solid #2a3340; border-radius: 14px; box-shadow: 0 24px 80px rgba(0,0,0,.55); max-height: min(610px, calc(100vh - 100px)); overflow-y: auto; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; transition: opacity 160ms ease, transform 160ms ease; }
-                .panel.open { opacity: 1; transform: scale(1); pointer-events: auto; } .panel.manual { transform-origin: top left; } .panel.dragging { transition: none; }
-                header { min-height: 62px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #252e3a; }
-                .title { display: flex; min-width: 0; margin-right: auto; align-items: center; gap: 10px; cursor: grab; user-select: none; touch-action: none; } .panel.dragging .title { cursor: grabbing; }
-                .mark { width: 28px; height: 28px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 8px; color: #081021; background: ${ACCENT}; font-weight: 800; }
-                .title-copy { display: grid; gap: 1px; } .title-copy strong { font-size: 14px; } .title-copy small { color: #aab4c2; font-size: 11px; }
-                button { appearance: none; font: inherit; color: inherit; cursor: pointer; } .icon { width: 30px; height: 30px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #aab4c2; font-size: 22px; line-height: 1; } .icon:hover { background: #171c25; border-color: #2a3340; color: #f4f7fb; } .pin, .recent-copies { min-width: 55px; height: 30px; margin-right: 4px; padding: 0 7px; border: 1px solid #2a3340; border-radius: 8px; background: transparent; color: #aab4c2; font-size: 11px; font-weight: 650; } .pin:hover, .recent-copies:hover { color: #f4f7fb; border-color: #52647c; background: #171c25; } .recent-copies { color: #dbe5ff; background: #1a2336; border-color: #40547c; } .stack-clear { width: 24px; height: 30px; margin: 0 2px 0 -4px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #ff9daa; font-size: 18px; line-height: 1; } .stack-clear:hover { background: rgba(255,113,133,.12); color: #ffd5dc; }
-                .card { padding: 14px; border-bottom: 1px solid #252e3a; } h2 { margin: 0; font-size: 12px; letter-spacing: .01em; } p { margin: 3px 0 10px; color: #aab4c2; font-size: 11px; }
-                .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 8px 14px; border-bottom: 1px solid #252e3a; background: #10151d; } .tab { min-height: 30px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #aab4c2; font-size: 11px; font-weight: 650; } .tab:hover { color: #f4f7fb; background: #171c25; } .tab[aria-pressed="true"] { color: #fff; border-color: #536fab; background: #27365a; }
-                .segmented { display: grid; gap: 5px; padding: 4px; border-radius: 10px; background: #0e1218; border: 1px solid #2a3340; } .segmented.four { grid-template-columns: repeat(4, 1fr); } .segmented.sizes { grid-template-columns: 1.35fr 1fr 1fr; }
-                .segmented button { min-height: 34px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #aab4c2; } .segmented button:hover { color: #f4f7fb; background: #171c25; } .segmented button[aria-pressed="true"] { color: #fff; background: #263557; border-color: #6281e8; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); } .segmented.speeds { grid-template-columns: repeat(3, 1fr); } .utilities { display: flex; flex-wrap: wrap; gap: 3px; } .utilities .text-button { flex: 1 1 92px; min-height: 30px; border: 1px solid #2a3340; }
-                .key { font-size: 17px !important; font-weight: 650; } .text-button { padding: 0 6px; font-size: 11px; }
-                .select-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 0 10px; border: 1px solid #2a3340; border-radius: 9px; background: #0e1218; color: #cbd5e1; font-size: 11px; font-weight: 650; } .position-select { min-width: 116px; border: 0; outline: 0; background: transparent; color: #f4f7fb; font: inherit; text-align: right; } .position-select option { color: #11151c; } .switch-row { display: flex; min-height: 46px; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid #252e3a; } .switch-row:first-of-type { border-top: 0; padding-top: 0; } .switch-copy { min-width: 0; margin-right: auto; display: grid; gap: 1px; } .switch-copy strong { font-size: 11px; } .switch-copy small { color: #aab4c2; font-size: 10px; } .switch { min-width: 52px; height: 28px; border: 1px solid #2a3340; border-radius: 999px; background: #171c25; color: #aab4c2; font-size: 10px; font-weight: 700; } .switch:hover { border-color: #52647c; color: #f4f7fb; } .switch[aria-checked="true"] { border-color: #6281e8; background: #263557; color: #e8eeff; }
-                .footer { display: grid; gap: 6px; padding: 10px 14px; } .full-settings, .update { width: 100%; min-height: 34px; border: 1px solid #2a3340; border-radius: 8px; background: transparent; color: #cbd5e1; text-align: left; padding: 0 10px; } .full-settings:hover, .update:hover { color: #f4f7fb; border-color: #52647c; background: #171c25; } .update { color: #b9c9ff; border-color: #40547c; background: #141b29; }
-                .status { min-height: 32px; padding: 8px 14px; border-top: 1px solid #252e3a; color: #aab4c2; background: #0e1218; font-size: 11px; } .status[data-error="true"] { color: #ff9daa; }
-                @media (max-width: 600px) { .panel { right: 8px; left: 8px; top: auto; bottom: 8px; width: auto; transform: translateY(8px) scale(.99); } .panel.open { transform: translateY(0) scale(1); } .panel.manual { right: auto; bottom: auto; transform: none; } }
-                @media (prefers-reduced-motion: reduce) { .panel { transition: none; } }
-            `;
+            style.textContent = STYLE;
             panel = create(doc, "aside", "panel");
             panel.setAttribute("role", "dialog");
-            panel.setAttribute("aria-label", "Koppy canlı kontrol");
+            panel.setAttribute("aria-label", "Koppy");
+            panel.dataset.palette = "closed";
+
+            const header = create(doc, "header", "header");
+            const title = create(doc, "div", "title");
+            title.title = "Sürükleyerek konumlandır";
+            title.append(create(doc, "span", "mark", "K"), create(doc, "strong", "brand", "Koppy"));
+            title.addEventListener("pointerdown", beginDrag);
+            const trigger = create(doc, "button", "kbd", "⌘K");
+            trigger.type = "button";
+            trigger.dataset.focusKey = "palette";
+            trigger.setAttribute("aria-label", "Komut listesini aç (⌘K)");
+            trigger.setAttribute("aria-haspopup", "listbox");
+            trigger.addEventListener("click", event => { if (isUserEvent(event)) (paletteOpen ? closePalette : openPalette)(); });
+            const close = create(doc, "button", "icon", "×");
+            close.type = "button";
+            close.title = "Kapat";
+            close.dataset.focusKey = "close";
+            close.setAttribute("aria-label", "Canlı kontrolü kapat");
+            close.addEventListener("click", hide);
+            header.append(title, trigger, close);
+
+            palette = create(doc, "div", "palette");
+            palette.hidden = true;
+            paletteInput = create(doc, "input", "palette-input");
+            paletteInput.type = "text";
+            paletteInput.placeholder = "Koppy";
+            paletteInput.autocomplete = "off";
+            paletteInput.spellcheck = false;
+            paletteInput.setAttribute("role", "combobox");
+            paletteInput.setAttribute("aria-label", "Komut ara");
+            paletteInput.setAttribute("aria-expanded", "true");
+            paletteInput.setAttribute("aria-controls", "koppy-commands");
+            paletteInput.setAttribute("aria-autocomplete", "list");
+            paletteInput.addEventListener("input", () => { paletteIndex = 0; renderPalette(); });
+            paletteInput.addEventListener("keydown", onPaletteKey);
+            paletteList = create(doc, "ul", "cmds");
+            paletteList.id = "koppy-commands";
+            paletteList.setAttribute("role", "listbox");
+            paletteList.setAttribute("aria-label", "Komutlar");
+            palette.append(paletteInput, paletteList);
+
+            body = create(doc, "div", "body");
+            panel.append(header, palette, body);
             root.append(style, panel);
             doc.documentElement.appendChild(host);
-            render();
+            renderBody();
         }
 
         function show() {
             if (config.isOpen) {
-                if (typeof settings.openFullSettings === "function") settings.openFullSettings(activeTab);
+                if (typeof settings.openFullSettings === "function") settings.openFullSettings("control");
                 return false;
             }
             ensure();
             isOpen = true;
+            stackState = typeof settings.getStackState === "function" ? settings.getStackState() : stackState;
             panel.classList.add("open");
-            // The host covers the viewport, but must never become a glass pane:
-            // only the panel receives pointer events so the page stays testable.
+            renderBody();
+            refreshStatus();
+            tick();
+            // The host covers the viewport but must never become a glass pane: only the panel takes pointer events.
             host.style.pointerEvents = "none";
             return true;
         }
 
         function hide() {
             if (!host) return;
+            closePalette(false);
             isOpen = false;
+            clearTimeout(tickTimer);
+            clearTimeout(refreshTimer);
             panel.classList.remove("open");
             host.style.pointerEvents = "none";
         }
@@ -502,13 +725,9 @@
             const rect = panel.getBoundingClientRect();
             drag = { pointerId: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
             panel.classList.add("dragging");
-            titlePointerCapture(event);
-            event.preventDefault();
-        }
-
-        function titlePointerCapture(event) {
             const target = event.currentTarget;
             if (target && typeof target.setPointerCapture === "function") target.setPointerCapture(event.pointerId);
+            event.preventDefault();
         }
 
         function moveDrag(event) {
@@ -516,10 +735,8 @@
             const rect = panel.getBoundingClientRect();
             const maxLeft = Math.max(8, win.innerWidth - rect.width - 8);
             const maxTop = Math.max(8, win.innerHeight - rect.height - 8);
-            const left = Math.max(8, Math.min(maxLeft, event.clientX - drag.x));
-            const top = Math.max(8, Math.min(maxTop, event.clientY - drag.y));
-            panel.style.left = Math.round(left) + "px";
-            panel.style.top = Math.round(top) + "px";
+            panel.style.left = Math.round(Math.max(8, Math.min(maxLeft, event.clientX - drag.x))) + "px";
+            panel.style.top = Math.round(Math.max(8, Math.min(maxTop, event.clientY - drag.y))) + "px";
             panel.style.right = "auto";
             panel.style.bottom = "auto";
             panel.classList.add("manual");
@@ -534,26 +751,30 @@
         function closeWhenClickingOutside(event) {
             const path = typeof event.composedPath === "function" ? event.composedPath() : [];
             const insidePanel = path.length ? path.includes(panel) : panel && panel.contains(event.target);
-            if (isOpen && !isPinned && !insidePanel) hide();
+            if (isOpen && !insidePanel) hide();
         }
 
         doc.addEventListener("pointerdown", closeWhenClickingOutside, true);
-        // Firefox normally emits pointerdown too; mousedown covers pages/devtools
-        // configurations that expose only the mouse event path.
         doc.addEventListener("mousedown", closeWhenClickingOutside, true);
         doc.addEventListener("pointermove", moveDrag, true);
         doc.addEventListener("pointerup", endDrag, true);
         doc.addEventListener("pointercancel", endDrag, true);
         doc.addEventListener("keydown", event => {
-            if (isOpen && event.key === "Escape") {
+            if (!isOpen) return;
+            if (event.key === "Escape") {
                 event.preventDefault();
-                hide();
+                if (paletteOpen) closePalette(true); else hide();
+            } else if ((event.metaKey || event.ctrlKey) && !event.altKey && String(event.key).toLowerCase() === "k") {
+                if (!isUserEvent(event)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (paletteOpen) closePalette(true); else openPalette();
             }
         }, true);
 
-        config.__koppyControlDeck = { show, hide, toggle, isOpen: () => isOpen, refresh: render };
+        config.__koppyControlDeck = { show, hide, toggle, isOpen: () => isOpen, refresh: renderBody, openPalette };
         return config.__koppyControlDeck;
     }
 
-    return { MODIFIERS, POSITIONS, SIZES, activeModifier, activeSize, install, createUpdateChecker };
+    return { MODIFIERS, activeModifier, install, createUpdateChecker, createLatestVersionFetcher, formatAgo, formatAgoShort, formatBytes, compareVersions, previewEnabled, matchCommands, statusModel };
 });

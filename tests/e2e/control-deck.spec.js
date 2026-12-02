@@ -4,7 +4,7 @@ const { test, expect } = require("@playwright/test");
 
 const modulePath = path.resolve(__dirname, "../../src/koppy-control-deck.js");
 
-test("live control deck applies a single modifier, repositions an active bar and stays compact", async ({ page }) => {
+test("surface v3: strip, switches and Cmd+K list work; the panel stays compact and draggable", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.setContent("<!doctype html><body style='margin:0;background:#202832'></body>");
     await page.addScriptTag({ path: modulePath });
@@ -75,52 +75,28 @@ test("live control deck applies a single modifier, repositions an active bar and
     const host = page.locator("koppy-control-deck");
     const panel = host.locator(".panel");
     await expect(panel).toBeVisible();
-    await expect(panel).toContainText("Kontrol Merkezi");
-    await expect(host.locator(".recent-copies")).toHaveCount(0);
-    await expect(panel).toContainText("Sürümü kontrol et");
-    await expect(panel).toContainText("Ayrıntılı ayarlar");
-    await expect(panel).toContainText("Davranış");
-    await host.locator('button[aria-label="Command ile önizleme"]').click();
-    await expect.poll(() => page.evaluate(() => window.__deckPrefs.floatBar.globalkeys.command)).toBe(true);
-    await expect.poll(() => page.evaluate(() => window.__deckPrefs.floatBar.globalkeys.ctrl)).toBe(false);
-    await expect(panel).toContainText("Önizleme: Command (⌘) basılı · Kopya: ⌘C.");
-    await host.locator(".position-select").selectOption("bottom left");
-    await expect.poll(() => page.evaluate(() => window.__repositions)).toBe(1);
-    await host.locator(".update").click();
+    // K36: no tabs / cards / update card — the bundle strip, one status line, two switches, a Cmd+K list.
+    await expect(host.locator(".tab, .advanced-link, .full-settings, .update, .card")).toHaveCount(0);
+    await expect(panel).toContainText("Henüz kopya yok");
+    await expect(host.locator(".row-label").first()).toHaveText("Önizleme ⌃ basılı");
+    await host.locator('button[role="switch"]').first().click(); // preview off
+    await expect.poll(() => page.evaluate(() => Object.values(window.__deckPrefs.floatBar.globalkeys).slice(0, 4).some(Boolean))).toBe(false);
+    await expect(host.locator('button[role="switch"]').first()).toHaveAttribute("aria-checked", "false");
+    await host.locator('button[role="switch"]').first().click(); // back on (restores the last key)
+    await expect.poll(() => page.evaluate(() => window.__deckPrefs.floatBar.globalkeys.ctrl)).toBe(true);
+    // Cmd+K command list: update command goes through the integration
+    await host.locator(".kbd").click();
+    await host.locator(".palette-input").fill("surum");
+    await host.locator(".palette-input").press("Enter");
     await expect.poll(() => page.evaluate(() => window.__updates)).toBe(1);
-    await host.locator('button.tab:has-text("Davranış")').click();
-    await host.locator('button[role="switch"]').first().click();
-    await expect.poll(() => page.evaluate(() => window.__deckPrefs.floatBar.globalkeys.previewFollowMouse)).toBe(false);
-    await host.screenshot({ path: "test-results/koppy-control-deck-behavior.png" });
-    await host.locator('button.tab:has-text("Araçlar")').click();
-    await host.screenshot({ path: "test-results/koppy-control-deck-tools.png" });
-    await host.locator('button[title="Galeri aç"]').click();
-    await host.locator('button[title="Açık görselleri birleştir"]').click();
-    await host.locator('button[title="Bu sitede araç çubuğu görünürlüğünü değiştir"]').click();
-    await host.locator('button[title="Bu sitede kısayolları değiştir"]').click();
-    await host.locator('button[title="Tanı özetini panoya kopyala"]').click();
-    await expect.poll(() => page.evaluate(() => [window.__gallery, window.__stitch, window.__floatToggle, window.__shortcutToggle, window.__diagnostics].every(value => value === 1))).toBe(true);
-    await expect(host.locator('button[title="Bu sitede araç çubuğu görünürlüğünü değiştir"]')).toHaveText("Simgeyi göster");
-    await expect(host.locator('button[title="Bu sitede kısayolları değiştir"]')).toHaveText("Kısayolları aç");
-    await host.locator('button[title="Bu sitede araç çubuğu görünürlüğünü değiştir"]').click();
-    await host.locator('button[title="Bu sitede kısayolları değiştir"]').click();
-    await expect.poll(() => page.evaluate(() => window.__floatToggle === 2 && window.__shortcutToggle === 2)).toBe(true);
-    await expect(host.locator('button[title="Bu sitede araç çubuğu görünürlüğünü değiştir"]')).toHaveText("Simgeyi gizle");
-    await expect(host.locator('button[title="Bu sitede kısayolları değiştir"]')).toHaveText("Kısayolları kapat");
-    await host.locator('button[title="Galeri aç"]').click();
-    await expect(host.locator(".status")).toContainText("Galeri için uygun içerik yok");
-    await host.locator('button.tab:has-text("Kontrol")').click();
-    await host.locator(".pin").click();
-    await page.mouse.click(120, 120);
-    await expect(panel).toBeVisible();
-    await host.locator(".pin").click();
+    // outside click closes (no pin any more)
     await page.mouse.click(120, 120);
     await expect(host.locator(".panel.open")).toHaveCount(0);
 
     await page.evaluate(() => window.__deck.show());
     const handle = host.locator(".title");
     const beforeDrag = await panel.boundingBox();
-    await handle.hover({ position: { x: 24, y: 24 } });
+    await handle.hover({ position: { x: 24, y: 12 } });
     await page.mouse.down();
     await page.mouse.move(760, 180);
     await page.mouse.up();

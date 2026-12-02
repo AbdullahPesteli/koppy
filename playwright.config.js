@@ -5,7 +5,7 @@ module.exports = defineConfig({
     // gecko-copy.spec.js runs only in the firefox project (K29); the rest stay on Chrome.
     projects: [
         { name: "chrome", testIgnore: /gecko-copy\.spec\.js/, use: { channel: "chrome" } },
-        { name: "firefox", testMatch: /(gecko-copy|stack-live)\.spec\.js/, use: { browserName: "firefox", permissions: [], launchOptions: process.env.KOPPY_FIREFOX ? { executablePath: process.env.KOPPY_FIREFOX } : {} } },
+        { name: "firefox", testMatch: /(gecko-copy|stack-live|surface-v3)\.spec\.js/, use: { browserName: "firefox", permissions: [], launchOptions: process.env.KOPPY_FIREFOX ? { executablePath: process.env.KOPPY_FIREFOX } : {} } },
     ],
     timeout: 30000,
     fullyParallel: false,
