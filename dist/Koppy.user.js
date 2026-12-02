@@ -39438,7 +39438,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 const fail = kind => { if (!done) { done = true; settle(); reject(Object.assign(new Error(kind), { errorKind: kind })); } };
                 try {
                     request({
-                        method: "POST", url: bridgeUrl + "/v1/stack/add", data: blob, anonymous: true, timeout: cfg.timeout || 15000, onprogress() { flowing = true; },
+                        method: "POST", url: bridgeUrl + (cfg.path || "/v1/stack/add"), data: blob, anonymous: true, timeout: cfg.timeout || 15000, onprogress() { flowing = true; },
                         headers: { "Content-Type": mime, "X-Koppy-Token": secret, "X-Koppy-Name": safeName },
                         onload(response) {
                             if (done) return;
@@ -39457,6 +39457,13 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 } catch (_) { fail("unreachable"); }
             });
         };
+    }
+
+    // K39: same transport, other endpoint. POST /v1/clipboard/file makes the bridge write the
+    // PNG to ~/Library/Caches/Koppy/clip and set public.png + public.tiff + public.file-url on
+    // the pasteboard in one write, so file-based consumers (BTT clipboard drag, Finder) work.
+    function createClipboardFilePush(settings) {
+        return createStackPush(Object.assign({}, settings, { path: "/v1/clipboard/file" }));
     }
 
     function createController(dependencies) {
@@ -39527,6 +39534,10 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         const stackBadge = createStackBadge(documentLike, { onAccept: () => acceptStack(), onClear: () => clearStack() });
         let persistQueue = Promise.resolve();
         const stackPush = deps.stackPush !== undefined ? deps.stackPush : createStackPush({
+            httpRequest: deps.httpRequest, getToken: deps.getToken, bridgeUrl: deps.bridgeUrl,
+            permissionWaitMs: deps.permissionWaitMs, onPermissionWait: () => warnBridge("permission"),
+        });
+        const filePush = deps.filePush !== undefined ? deps.filePush : createClipboardFilePush({
             httpRequest: deps.httpRequest, getToken: deps.getToken, bridgeUrl: deps.bridgeUrl,
             permissionWaitMs: deps.permissionWaitMs, onPermissionWait: () => warnBridge("permission"),
         });
@@ -39724,6 +39735,24 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             }, cause => {
                 const kind = String(cause && cause.errorKind || "unknown");
                 diagnostic("stack_push_failed", { errorKind: kind });
+                warnBridge(kind);
+            });
+        }
+
+        // K39: also hand the same PNG to the bridge as a real file on the pasteboard
+        // (best-effort, fire-and-forget; same one-shot warning language as the stack mirror).
+        function mirrorFileToBridge(blob) {
+            if (typeof filePush !== "function" || !blob) return;
+            let outcome;
+            try { outcome = Promise.resolve(filePush(blob, "koppy-clip.png")); }
+            catch (_) { outcome = Promise.reject({ errorKind: "unknown" }); }
+            outcome.then(result => {
+                if (result && result.skipped === "no-token") { warnBridge("no-token"); return; }
+                if (!result || result.skipped) return;
+                diagnostic("clipboard_file_ok", {});
+            }, cause => {
+                const kind = String(cause && cause.errorKind || "unknown");
+                diagnostic("clipboard_file_failed", { errorKind: kind });
                 warnBridge(kind);
             });
         }
@@ -40227,6 +40256,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 const [prepared] = await Promise.all([preparedPromise, writePromise]);
                 const stacked = stackOnCopy() ? addToStack(prepared) : { added: false, off: true, state: stackState() };
                 lastCopyAt = Date.now();
+                mirrorFileToBridge(blobOf(prepared));
                 if (stacked.added) mirrorToBridge(blobOf(prepared), stacked, stack.items[stack.items.length - 1].name);
                 // Normal Cmd+C remains visually and behaviorally a normal copy.
                 // The only passive affordance is the calm two-or-more Copies badge.
@@ -40372,6 +40402,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         MAX_STACK_ITEMS,
         createController,
         createStackPush,
+        createClipboardFilePush,
         createCopyFeedback,
         createToast,
         detectClipboardAsset,

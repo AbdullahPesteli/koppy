@@ -10,6 +10,9 @@ import CryptoKit
 private var port: UInt16 = 47651
 private var tokenFileOverride: String? = nil
 private var stackDirOverride: String? = nil
+private var clipDirOverride: String? = nil
+private var pasteboardNameOverride: String? = nil
+private let clipMaxFiles = 50
 private let stackMaxItemBytes = 25 * 1024 * 1024
 private let rateLimitPerMinute = 10
 private var requestTimes: [Date] = []
@@ -295,6 +298,70 @@ private func writeToClipboard(_ images: [Data]) throws {
     try write(images, to: NSPasteboard.general)
 }
 
+// ---- K39: file-backed clipboard (POST /v1/clipboard/file) ----
+// One pasteboard item carrying public.png + public.tiff + public.file-url so that
+// file-based consumers (BTT clipboard drag, Finder, chat apps) see a real file.
+private func clipDirectory() throws -> URL {
+    let url: URL
+    if let o = clipDirOverride { url = URL(fileURLWithPath: o, isDirectory: true) }
+    else { url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/Koppy/clip", isDirectory: true) }
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    return url
+}
+
+private func writeFileClipboard(_ png: Data, fileURL: URL, to board: NSPasteboard) throws {
+    guard let image = NSImage(data: png) else { throw BridgeError.invalidImage("PNG doğrulanamadı") }
+    let item = NSPasteboardItem()
+    item.setData(png, forType: .png)
+    if let tiff = image.tiffRepresentation { item.setData(tiff, forType: .tiff) }
+    item.setString(fileURL.absoluteString, forType: .fileURL)
+    board.clearContents()
+    guard board.writeObjects([item]) else { throw BridgeError.badRequest("macOS panosu yazılamadı") }
+}
+
+// Keep the newest `limit` PNGs (by modification time = last use); never removes `keep`.
+private func pruneClipDirectory(_ dir: URL, keep: URL, limit: Int) {
+    let fm = FileManager.default
+    guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+    let files = urls.filter { $0.pathExtension == "png" }.map { u -> (URL, Date) in
+        (u, (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+    }.sorted { $0.1 > $1.1 }
+    guard files.count > limit else { return }
+    for (u, _) in files.dropFirst(limit) where u.lastPathComponent != keep.lastPathComponent { try? fm.removeItem(at: u) }
+}
+
+private func handleClipboardFile(_ fd: Int32, _ request: Request, token: String) throws -> Bool {
+    let route = request.path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? request.path
+    guard route == "/v1/clipboard/file" else { return false }
+    // Same policy as the stack API: failed tokens are throttled, authenticated calls are not.
+    guard tokenMatches(request, token) else {
+        if !allowRequest() { throw BridgeError.rateLimited }
+        throw BridgeError.unauthorized
+    }
+    func fail(_ status: Int, _ msg: String) { requestResult(request, status: status); response(fd, status: status, payload: ["ok": false, "error": msg]) }
+    guard request.method == "POST" else { fail(404, "bulunamadı"); return true }
+    let ctype = (request.headers["content-type"] ?? "").lowercased().split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+    guard ctype == "image/png" else { fail(415, "yalnız image/png"); return true }
+    guard !request.body.isEmpty else { fail(400, "gövde boş"); return true }
+    guard request.body.count <= stackMaxItemBytes else { fail(413, "tek öğe 25 MB sınırını aşıyor"); return true }
+    guard request.body.starts(with: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])),
+          let rep = NSBitmapImageRep(data: request.body), rep.pixelsWide > 0, rep.pixelsHigh > 0 else { fail(415, "PNG doğrulanamadı"); return true }
+    let sha = SHA256.hash(data: request.body).map { String(format: "%02x", $0) }.joined()
+    let dir = try clipDirectory()
+    let file = dir.appendingPathComponent(sha + ".png")
+    if FileManager.default.fileExists(atPath: file.path) {
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path) // LRU touch
+    } else {
+        guard FileManager.default.createFile(atPath: file.path, contents: request.body, attributes: [.posixPermissions: 0o600]) else { fail(500, "dosya yazılamadı"); return true }
+    }
+    let board = pasteboardNameOverride.map { NSPasteboard(name: NSPasteboard.Name($0)) } ?? NSPasteboard.general
+    try writeFileClipboard(request.body, fileURL: file, to: board)
+    pruneClipDirectory(dir, keep: file, limit: clipMaxFiles)
+    requestResult(request, status: 200)
+    response(fd, status: 200, payload: ["ok": true, "path": file.path, "sha": sha])
+    return true
+}
+
 // ---- Stack API (STACK-API.md v1): server-side image stack, 10 items / 150 MB ----
 private struct StackItem {
     let id: String, name: String, bytes: Int, addedAt: Double, sha: String
@@ -450,6 +517,7 @@ private func handle(_ fd: Int32, token: String) {
         bridgeRequestCount += 1
         lastBridgePath = request.path
         if try handleStack(fd, request, token: token) { return }
+        if try handleClipboardFile(fd, request, token: token) { return }
         guard allowRequest() else { throw BridgeError.rateLimited }
         if request.path == "/v1/diagnostics" {
             guard tokenMatches(request, token) else { throw BridgeError.unauthorized }
@@ -560,6 +628,8 @@ private func runServer() throws {
 let arguments = CommandLine.arguments
 if let index = arguments.firstIndex(of: "--port"), index + 1 < arguments.count, let value = UInt16(arguments[index + 1]) { port = value }
 if let index = arguments.firstIndex(of: "--stack-dir"), index + 1 < arguments.count { stackDirOverride = arguments[index + 1] }
+if let index = arguments.firstIndex(of: "--clip-dir"), index + 1 < arguments.count { clipDirOverride = arguments[index + 1] }
+if let index = arguments.firstIndex(of: "--pasteboard"), index + 1 < arguments.count { pasteboardNameOverride = arguments[index + 1] }
 if let index = arguments.firstIndex(of: "--token-file"), index + 1 < arguments.count { tokenFileOverride = arguments[index + 1] }
 if arguments.contains("--print-token") {
     guard let stored = readStoredToken() else { fputs("Koppy Bridge: token yok (köprü hiç başlatılmadı)\n", stderr); exit(1) }
