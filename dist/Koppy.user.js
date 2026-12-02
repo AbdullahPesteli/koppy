@@ -38107,6 +38107,23 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             return { ok: true };
         } catch (error) { return { ok: false, error }; }
     }
+    function videoDrawable(element) {
+        return Number(element.readyState) >= 2 && videoNaturalSize(element).width > 0;
+    }
+    // K40-fix: give a not-yet-drawable video one short chance (<=400 ms, one loadeddata/seeked) before giving up.
+    function waitVideoDrawable(element, ms) {
+        if (videoDrawable(element)) return Promise.resolve(true);
+        return new Promise(resolve => {
+            let timer = null;
+            const done = () => {
+                if (timer) clearTimeout(timer);
+                ["loadeddata", "seeked"].forEach(name => { try { element.removeEventListener(name, done); } catch (_) {} });
+                resolve(videoDrawable(element));
+            };
+            ["loadeddata", "seeked"].forEach(name => { try { element.addEventListener(name, done, { once: true }); } catch (_) {} });
+            timer = setTimeout(done, ms);
+        });
+    }
     function videoFrameCandidate(element) {
         return {
             url: "inline:video-frame", element, source: "video-frame", volatile: true,
@@ -38392,11 +38409,11 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         if (String(element.nodeName).toUpperCase() === "VIDEO") {
             // The frame comes FIRST and, once the video has decoded anything, ALONE: a taint/DRM
             // failure must be reported, never papered over by copying the poster as if it were the frame.
-            const decoded = videoNaturalSize(element).width > 0;
+            const decoded = videoDrawable(element);
             candidates.length = 0; seen.clear();
             if (decoded) candidates.push(videoFrameCandidate(element));
-            else { // nothing decoded yet: the poster is the only honest picture, the frame candidate is the fallback
-                imageUrlsFromMediaElement(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source));
+            else { // not drawable yet: try the frame once more after a short wait, then the poster (honestly labelled)
+                imageUrlsFromMediaElement(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source, { settle: () => waitVideoDrawable(element, 400) }));
                 candidates.push(videoFrameCandidate(element));
             }
         } else if (kind === "canvas") candidates.push(canvasCandidate(element));
@@ -40096,6 +40113,9 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             let lastError = null;
             for (const candidate of state.candidates) {
                 if (state.cancelled) throw new Error("Görsel hazırlama iptal edildi");
+                // poster candidates of a not-yet-drawable video: one short wait, then the real frame wins if it became drawable
+                if (typeof candidate.settle === "function" && await candidate.settle()) continue;
+                if (state.cancelled) throw new Error("Görsel hazırlama iptal edildi");
                 try {
                     diagnostic("candidate_attempt", { candidateSource: candidate.source || "unknown", candidateKind: candidate.isThumbnailFallback ? "thumbnail" : "primary" });
                     const request = typeof candidate.load === "function"
@@ -40198,7 +40218,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 feedback.complete(copyState.element, prepared.width, prepared.height, prepared.isThumbnailFallback, null);
                 let message = (prepared.isThumbnailFallback ? "Önizleme kopyalandı: " : "Kopyalandı: ") + prepared.width + "×" + prepared.height;
                 if (prepared.source === "video-frame") message += " · video karesi";
-                else if (prepared.source === "poster") message += " · video posteri (kare henüz yok)";
+                else if (prepared.source === "poster") message += " · kapak görseli (video hazır değil)";
                 if (stacked.reason === "byte-limit") message += " · Son Kopyalar'a sığmadı";
                 if (stacked.reason === "duplicate") message += " · Son Kopyalar'da zaten var";
                 notify(message, stacked.reason ? "progress" : "success");
