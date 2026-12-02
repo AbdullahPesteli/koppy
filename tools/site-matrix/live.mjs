@@ -16,7 +16,7 @@ const urls = fs.readFileSync(args.urls, "utf8").split(/\r?\n/).map(s => s.trim()
 const built = fs.readFileSync(path.resolve(args.dist || path.join(root, "dist/Koppy.user.js")), "utf8");
 const out = path.resolve(args.out || path.join(root, "reports/k33/live.json"));
 const profile = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "koppy-live-"));
-const context = await firefox.launchPersistentContext(profile, { headless: true, viewport: { width: 1200, height: 800 }, executablePath: process.env.KOPPY_FIREFOX || undefined, permissions: ["clipboard-read", "clipboard-write"] });
+const context = await firefox.launchPersistentContext(profile, { headless: true, viewport: { width: 1200, height: 800 }, executablePath: process.env.KOPPY_FIREFOX || undefined });
 const results = [];
 for (const url of urls) {
     const page = await context.newPage();
