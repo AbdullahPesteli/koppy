@@ -332,6 +332,81 @@
         return /\.(?:png|apng|jpe?g|webp|gif|bmp|avif|svg)(?:$|[?#])/i.test(url) ? [{ url, source: "href" }] : [];
     }
 
+    // K38: a small visible element (placeholder / thumbnail) whose real picture sits on a near ancestor.
+    const NEAR_ANCESTOR_LEVELS = 4;
+    const NEAR_SMALL_RENDERED_PX = 200;
+    const NEAR_SMALL_NATURAL_PX = 400;
+    const NEAR_MAX_IMGS_IN_ANCESTOR = 4;
+    // Big-source attribute names are derived by pattern, not listed per site.
+    const BIG_SOURCE_ATTR = /^data-(?:[a-z]+-)?(?:hi-?res|high-?res|large(?:-[a-z]+)*|big(?:-[a-z]+)*|zoom(?:-[a-z]+)*|full(?:-[a-z]+)*|a-image-source)$/i;
+
+    function isSmallVisibleElement(element) {
+        if (!element || !element.getBoundingClientRect) return false;
+        let rendered = 0;
+        try { rendered = Number(element.getBoundingClientRect().width || 0); } catch (_) { rendered = 0; }
+        const natural = Number(element.naturalWidth || 0);
+        return (rendered > 0 && rendered < NEAR_SMALL_RENDERED_PX) || (natural > 0 && natural < NEAR_SMALL_NATURAL_PX);
+    }
+
+    // Returns [{url, source, size}] best-first: known real size (desc), then declared order.
+    function nearAncestorCandidates(element, baseUrl) {
+        if (!element || !element.parentElement) return [];
+        const isImgElement = String(element.nodeName).toUpperCase() === "IMG";
+        if (isImgElement && !isSmallVisibleElement(element)) return [];
+        const ownNatural = Number(element.naturalWidth || 0);
+        const found = [];
+        const seen = new Set();
+        const add = (raw, source, size) => {
+            const url = normalizeCandidateUrl(raw, baseUrl);
+            if (!url || seen.has(url) || isKnownGoogleThumbnail(url)) return;
+            seen.add(url);
+            found.push({ url, source, size: size || 0, order: found.length });
+        };
+        // e) a non-<img> overlay (zoom lens, hover layer, background tile) over a loaded <img>: that <img> is the subject.
+        if (!isImgElement && typeof element.getBoundingClientRect === "function" && element.ownerDocument && typeof element.ownerDocument.elementsFromPoint === "function") {
+            try {
+                const rect = element.getBoundingClientRect();
+                const stack = element.ownerDocument.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) || [];
+                stack.slice(0, 10).filter(node => node !== element && String(node.nodeName).toUpperCase() === "IMG" && node.complete && Number(node.naturalWidth || 0) > 0)
+                    .forEach(img => add(img.currentSrc || img.src, "near-under", Number(img.naturalWidth || 0)));
+            } catch (_) {}
+        }
+        let node = element;
+        for (let level = 0; node && node.nodeType === 1 && level <= NEAR_ANCESTOR_LEVELS; level += 1, node = node.parentElement) {
+            const tag = String(node.nodeName).toUpperCase();
+            if (tag === "BODY" || tag === "HTML") break;
+            // b) a larger, already-loaded <img> inside this ancestor (skip crowded containers = galleries)
+            const imgs = level > 0 && node.querySelectorAll ? Array.from(node.querySelectorAll("img")) : [];
+            if (imgs.length && imgs.length <= NEAR_MAX_IMGS_IN_ANCESTOR) {
+                imgs.filter(img => img !== element && Number(img.naturalWidth || 0) > Math.max(ownNatural, 0) && img.complete)
+                    .forEach(img => add(img.currentSrc || img.src, "near-img", Number(img.naturalWidth || 0)));
+            }
+            // c) the ancestor link when it points at an image file
+            if (tag === "A") {
+                const href = node.getAttribute("href");
+                const url = normalizeCandidateUrl(href, baseUrl);
+                if (url && /\.(?:png|apng|jpe?g|webp|gif|bmp|avif)(?:$|[?#])/i.test(url)) add(url, "near-href", 0);
+            }
+            // d) big-source attributes: data-large*, data-*-hires, data-a-image-source ... and {url:[w,h]} maps
+            if (node.attributes) {
+                for (const attr of Array.from(node.attributes)) {
+                    const value = String(attr.value || "");
+                    if (BIG_SOURCE_ATTR.test(attr.name)) add(value, "near-" + attr.name, 0);
+                    else if (/^data-/i.test(attr.name) && value.charAt(0) === "{" && value.length < 20000) {
+                        try {
+                            const map = JSON.parse(value);
+                            Object.keys(map || {}).forEach(key => { const dim = map[key]; add(key, "near-" + attr.name, Array.isArray(dim) ? Number(dim[0]) || 0 : 0); });
+                        } catch (_) {}
+                    }
+                }
+            }
+        }
+        const floor = Math.max(ownNatural, 0);
+        return found
+            .filter(c => !c.size || c.size > floor)
+            .sort((a, b) => (b.size - a.size) || (a.order - b.order));
+    }
+
     function imageUrlsFromMediaElement(element, baseUrl) {
         if (!element || !element.getAttribute) return [];
         const tagName = String(element.nodeName || "").toUpperCase();
@@ -622,6 +697,8 @@
         sets.filter(candidate => /srcset$/i.test(candidate.source)).forEach(candidate => add(candidate.url, candidate.source, candidate));
         imageUrlsFromAttributes(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source));
         linkedImageUrls(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source));
+        // K38: small element -> larger source on a near ancestor (opt-in: the controller enables it after hover idle).
+        if (settings.nearAncestors) nearAncestorCandidates(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source, { size: candidate.size }));
         addRule();
         imageUrlsFromMediaElement(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source));
         sets.filter(candidate => !/srcset$/i.test(candidate.source)).forEach(candidate => add(candidate.url, candidate.source, candidate));
@@ -648,6 +725,13 @@
                 const inline = inlineImageUrl(m[2]);
                 if (inline && !seen.has(inline)) { seen.add(inline); candidates.push({ url: inline, element, source: "background-inline", inline: true }); }
             }
+        }
+        // K38: sizes measured once at idle (real naturalWidth) beat declared order; ties keep the ladder order.
+        if (settings.knownSizes && candidates.length > 1) {
+            const size = c => Number(settings.knownSizes.get(c.url) || 0);
+            let best = 0;
+            candidates.forEach((c, i) => { if (size(c) > size(candidates[best])) best = i; });
+            if (best > 0) candidates.unshift(candidates.splice(best, 1)[0]);
         }
         // This is intentionally last: a resolver, lazy-load field or normal
         // HTTPS src is always more useful than Google's embedded result preview.
@@ -2149,9 +2233,51 @@
             }
         }
 
+        // K38: near-ancestor search runs once per element, deferred to idle after hover (never inside the keydown).
+        const nearReady = typeof WeakSet === "function" ? new WeakSet() : { has() { return false; }, add() {} };
+        const knownSizesOf = typeof WeakMap === "function" ? new WeakMap() : { get() { return undefined; }, set() {} };
+        // Measure (once) the real size of the few top candidates that the declared order cannot rank:
+        // an <img src> that is NOT part of its own srcset (CDNs often serve a bigger width for it).
+        function probeTopSizes(image) {
+            const base = (documentLike && documentLike.baseURI) || (locationLike && locationLike.href);
+            const ImageCtor = windowLike && windowLike.Image;
+            if (!ImageCtor || String(image.nodeName).toUpperCase() !== "IMG" || !image.getAttribute) return Promise.resolve(null);
+            const set = parseSrcset(image.getAttribute("srcset"), base);
+            const src = normalizeCandidateUrl(image.getAttribute("src"), base);
+            if (!set.length || !src || /^(?:data|blob):/i.test(src) || set.some(c => c.url === src)) return Promise.resolve(null);
+            const urls = [set[0].url, src];
+            const sizes = new Map();
+            return Promise.all(urls.map(url => new Promise(resolve => {
+                try {
+                    const probe = new ImageCtor();
+                    const timer = (windowLike.setTimeout || setTimeout).call(windowLike, () => resolve(), 6000);
+                    probe.onload = () => { sizes.set(url, Number(probe.naturalWidth || 0)); resolve(); };
+                    probe.onerror = () => resolve();
+                    probe.src = url;
+                } catch (_) { resolve(); }
+            }))).then(() => sizes);
+        }
+        function scheduleNearSearch(image) {
+            if (!image || nearReady.has(image)) return;
+            const run = () => {
+                if (nearReady.has(image)) return;
+                nearReady.add(image);
+                if (current && current.element === image) setHoveredImage(image, true);
+                probeTopSizes(image).then(sizes => {
+                    if (!sizes || !sizes.size) return;
+                    knownSizesOf.set(image, sizes);
+                    if (current && current.element === image) setHoveredImage(image, true);
+                }).catch(() => {});
+            };
+            if (windowLike && typeof windowLike.requestIdleCallback === "function") windowLike.requestIdleCallback(run, { timeout: 250 });
+            else (windowLike && windowLike.setTimeout ? windowLike.setTimeout.bind(windowLike) : setTimeout)(run, 60);
+        }
+
         function resolveCandidates(image) {
             if (!isGoogleImagesLocation(locationLike)) {
                 return resolveQuickHoverImageCandidates(image, {
+                    nearAncestors: nearReady.has(image),
+                    knownSizes: knownSizesOf.get(image),
                     resolvePic: deps.resolvePic,
                     baseUrl: locationLike && locationLike.href,
                 });
@@ -2191,6 +2317,7 @@
                 isGoogleResult: isGoogleImagesLocation(locationLike) && (isGoogleResultImage(image) || (String(image.nodeName).toUpperCase() !== "IMG" && candidates.length > 0) || isTinyNonResultItem(image)),
                 notAnImage: isGoogleImagesLocation(locationLike) && isTinyNonResultItem(image) && !isGoogleResultImage(image),
             };
+            if (!nearReady.has(image)) scheduleNearSearch(image);
             const warmTarget = current;
             if (isGecko && candidates.length) {
                 const timer = (windowLike && windowLike.setTimeout ? windowLike.setTimeout.bind(windowLike) : setTimeout);
