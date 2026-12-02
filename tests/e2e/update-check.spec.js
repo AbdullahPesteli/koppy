@@ -25,24 +25,19 @@ for (const release of ['0.8.2', '0.8.3', 'error']) {
                 }).show();`)();
         }, { release, updater, wiring });
         const host = page.locator('koppy-control-deck');
-        await host.locator('.advanced-link').click(); // K35: update flow lives under "Gelişmiş"
-        await expect(host).toContainText('Kurulu sürüm: 0.8.2');
-        await host.locator('.update').click();
-        await expect(host.locator('.status')).toHaveText(release === 'error' ? 'yayın okunamadı' : release === '0.8.2' ? 'Güncel (0.8.2)' : '0.8.3 hazır');
-        await host.locator('.copy-update-url').click();
-        await expect(host.locator('.status')).toContainText('URL kopyalandı');
+        await host.locator('.kbd').click(); // K36: update flow is the "Sürümü kontrol et" command
+        await host.locator('.palette-input').fill('surum');
+        await host.locator('.palette-input').press('Enter');
+        await expect(host.locator('.line-text')).toHaveText(release === 'error' ? 'yayın okunamadı' : release === '0.8.2' ? 'Güncel (0.8.2)' : '0.8.3 hazır');
         const state = await page.evaluate(() => ({ tabs: __tabs, copies: __copies, requests: __requests }));
         expect(state.tabs).toHaveLength(0);
         // K30: version is read from the tiny meta.js; the copied install URL is the full script.
         const header = (key) => dist.match(new RegExp('^// @' + key + '\\s+(\\S+)', 'm'))[1];
         expect(state.requests[0].url).toBe(header('updateURL'));
         expect(state.requests[0].url).toMatch(/\/Koppy\.meta\.js$/);
-        expect(state.copies).toEqual([[header('downloadURL'), 'text']]);
         expect(header('downloadURL')).toMatch(/\/Koppy\.user\.js$/);
         expect(state.requests[0]).toMatchObject({ method: 'GET', cache: false, timeout: 5000 });
         expect(context.pages()).toHaveLength(1);
         expect(page.url()).toBe('about:blank');
-        await host.locator('.raw-update').click();
-        expect(await page.evaluate(() => __tabs.length)).toBe(1);
     });
 }

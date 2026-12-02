@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 
-async function openDetails(page, tab = 'control') {
+async function openDetails(page) {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.route('https://koppy.test/continuity', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="background:#202832;color:white"><div style="position:fixed;bottom:12px;left:12px;z-index:2147483647">LAB · örnek veri</div></body>' }));
     await page.goto('https://koppy.test/continuity');
@@ -23,9 +23,9 @@ async function openDetails(page, tab = 'control') {
     await page.evaluate(source => new Function(source).call(window), fs.readFileSync(path.resolve(__dirname, '../../dist/Koppy.user.js'), 'utf8'));
     await expect.poll(() => page.evaluate(() => typeof window.openDeck)).toBe('function');
     await page.evaluate(() => window.openDeck());
-    await page.locator('koppy-control-deck .advanced-link').click(); // K35: tabs live under "Gelişmiş"
-    await page.locator('koppy-control-deck .tab').filter({ hasText: { control: 'Kontrol', behavior: 'Davranış', tools: 'Araçlar' }[tab] }).click();
-    await page.locator('koppy-control-deck .full-settings').click();
+    await page.locator('koppy-control-deck .kbd').click(); // K36: Tüm ayarlar via the Cmd+K list
+    await page.locator('koppy-control-deck .palette-input').fill('ayar');
+    await page.locator('koppy-control-deck .palette-input').press('Enter');
     await expect.poll(() => page.frames().length).toBe(2);
     const frame = page.frames().find(candidate => candidate !== page.mainFrame());
     await expect(frame.locator('#pv-prefs_wrapper')).toBeVisible();
@@ -44,13 +44,13 @@ test('details use a consistent toolbar heading and offer a return link', async (
     await expect(frame.getByRole('button', { name: "Kontrol Merkezi’ne dön" })).toBeVisible();
     await expect(frame.locator('#pv-prefs_section_header_0')).toHaveText('Araç çubuğu');
     await frame.getByRole('button', { name: "Kontrol Merkezi’ne dön" }).click();
-    await expect(page.locator('koppy-control-deck .panel.open .tab[aria-pressed="true"]')).toHaveText('Kontrol');
+    await expect(page.locator('koppy-control-deck .panel.open')).toBeVisible();
+    await expect(page.locator('koppy-control-deck .summary')).toBeVisible();
 });
 
 for (const action of ['escape', 'cancel', 'save']) {
-    test(`details ${action} returns to tools after the General fallback`, async ({ page }) => {
-        const frame = await openDetails(page, 'tools');
-        await expect(frame.locator('#pv-prefs_section_header_4')).toHaveAttribute('aria-selected', 'true');
+    test(`details ${action} returns to the surface`, async ({ page }) => {
+        const frame = await openDetails(page);
         if (action === 'escape') await frame.locator('#koppy-settings-search').press('Escape');
         else {
             if (action === 'save') await frame.locator('#pv-prefs_field_debug').check();
@@ -58,12 +58,12 @@ for (const action of ['escape', 'cancel', 'save']) {
             await button.focus();
             await page.keyboard.press('Enter');
         }
-        await expect(page.locator('koppy-control-deck .panel.open .tab[aria-pressed="true"]')).toHaveText('Araçlar');
+        await expect(page.locator('koppy-control-deck .panel.open')).toBeVisible();
     });
 }
 
-test('closing details returns to the same control center section', async ({ page }) => {
-    const frame = await openDetails(page, 'behavior');
+test('closing details returns to the surface', async ({ page }) => {
+    const frame = await openDetails(page);
     await frame.locator('#koppy-settings-close').click();
-    await expect(page.locator('koppy-control-deck .panel.open .tab[aria-pressed="true"]')).toHaveText('Davranış');
+    await expect(page.locator('koppy-control-deck .panel.open')).toBeVisible();
 });
