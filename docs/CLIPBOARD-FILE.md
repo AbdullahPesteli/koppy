@@ -9,7 +9,7 @@ Köprü yoksa davranış değişmez (yalnız tarayıcının PNG yazımı). Yayı
 | öğe | dosya:satır | test | sonuç |
 |---|---|---|---|
 | `POST /v1/clipboard/file` (token, image/png, PNG imzası, 25 MB) | bridge/KoppyBridge.swift:333 | ClipboardFileTests: 200 / 401 / 415×2 / 400 / 404 | PASS |
-| dosya `clip/<sha256>.png`, 0600, yoksa yaz (varsa LRU touch) | bridge/KoppyBridge.swift:350 | "file at clip/<sha256>.png", "file bytes == body", "same bytes reuse one file" | PASS |
+| dosya `clip/<sha256>.png`, 0600, yoksa yaz (varsa LRU touch) | bridge/KoppyBridge.swift:353 | "file at clip/<sha256>.png", "file bytes == body", "same bytes reuse one file" | PASS |
 | tek yazımda pano: png + tiff + file-url | bridge/KoppyBridge.swift:312 | ClipboardFileTests: one item, `public.file-url`, `public.png`, `public.tiff`, url→dosya, `readObjects(fileURLsOnly)` (adlandırılmış test panosu, GUI yok) | PASS |
 | `clip/` en son 50 dosya (LRU, mtime) | bridge/KoppyBridge.swift:323 | 60 farklı PNG → 50 dosya, en eski silindi, en yeni panoda | PASS |
 | test bayrakları `--clip-dir`, `--pasteboard` (genel panoya dokunmaz) | bridge/KoppyBridge.swift:631 | bridge/tests/run.sh (21/21) | PASS |
