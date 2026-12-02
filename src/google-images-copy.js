@@ -633,7 +633,13 @@
         else if (kind === "svg") candidates.push(svgCandidate(element));
         else if (isImg) {
             const inline = inlineImageUrl(element.currentSrc || element.src || (element.getAttribute && element.getAttribute("src")));
-            if (inline && !seen.has(inline)) { seen.add(inline); candidates.push({ url: inline, element, source: /^blob:/i.test(inline) ? "blob" : "data-uri", inline: true }); }
+            if (inline && !seen.has(inline)) {
+                // Google result thumbnails / tiny UI icons keep the legacy narrow embedded-preview rules.
+                let host = "";
+                try { host = new URL(baseUrl).hostname; } catch (_) { host = ""; }
+                const legacy = /^data:/i.test(inline) && (/(^|\.)google\./i.test(host) || isTinyIntrinsicImage(element));
+                if (!legacy) { seen.add(inline); candidates.push({ url: inline, element, source: /^blob:/i.test(inline) ? "blob" : "data-uri", inline: true }); }
+            }
         }
         if (!isImg) {
             // CSS-background surface drawn from a data:/blob: url()
