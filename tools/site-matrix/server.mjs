@@ -66,6 +66,11 @@ draw("t1","${IMG}cv-800x500.png",true);draw("t2","${NOC}cvt-640x400.png",false);
 <img id="t2" src="${IMG}th-64x64.png" srcset="${IMG}th-64x64.png 1x, ${IMG}th-320x320.png 2x, ${IMG}th-1600x1600.png 4x" width="64" height="64"><br><br>
 <div style="position:relative;width:64px;height:64px"><img src="${IMG}th3-64x64.png" srcset="${IMG}th3-64x64.png 64w, ${IMG}th3-1600x1600.png 1600w" sizes="64px" width="64" height="64"><button id="t3" style="position:absolute;inset:0;opacity:0;border:0"></button></div><br>
 <img id="t4" src="${IMG}th4-64x64.png" data-src="${IMG}th4-320x320.png" srcset="${IMG}th4-64x64.png 64w, ${IMG}th4-1600x1600.png 1600w" sizes="64px" width="64" height="64">`) },
+    "15": { name: "100px yer tutucu + atada 425px gerçek görsel", targets: [{ id: "t1", expect: "ph-425x425.png" }, { id: "t2", expect: "ph2-425x425.png" }, { id: "t3", expect: "ph3-425x425.png" }, { id: "t4", expect: "ph4-425x425.png" }],
+        html: () => page("15", `<div id="main-wrap"><div id="alt"><img id="t1" src="${IMG}ph-100x100.png" width="100" height="100"></div><div id="stage" style="display:none"><img src="${IMG}ph-425x425.png" width="425" height="425"></div></div><br>
+<div data-old-hires="${IMG}ph2-425x425.png" style="width:100px"><img id="t2" src="${IMG}ph2-100x100.png" width="100" height="100"></div><br>
+<a href="${IMG}ph3-425x425.png"><img id="t3" src="${IMG}ph3-100x100.png" width="100" height="100"></a><br>
+<div style="position:relative;width:240px;height:240px"><img src="${IMG}ph4-425x425.png" width="240" height="240"><div id="t4" style="position:absolute;inset:0;background:url(${IMG}ph4-100x100.png) repeat"></div></div>`) },
 };
 PATTERNS["08"].html = () => {
     const b64 = fs.readFileSync(path.join(assetDir, "dp-300x200.png")).toString("base64");

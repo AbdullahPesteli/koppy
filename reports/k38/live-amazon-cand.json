@@ -1,0 +1,25 @@
+[
+ {
+  "info": "candidates",
+  "cnt": 0,
+  "title": "Amazon Echo Dot (3rd Gen)"
+ },
+ {
+  "try": 1,
+  "expected": {
+   "height": 425,
+   "url": "https://m.media-amazon.com/images/I/61MZfowYoaL._AC_SX425_.jpg",
+   "width": 425
+  },
+  "toast": "Kopyalandı: 425×425",
+  "got": [
+   425,
+   425
+  ],
+  "ok": true,
+  "bytes": null
+ },
+ {
+  "pageerrors": null
+ }
+]

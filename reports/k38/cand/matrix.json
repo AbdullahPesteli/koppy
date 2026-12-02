@@ -1,0 +1,1226 @@
+{
+ "label": "cand",
+ "dist": "dist/Koppy.user.js",
+ "distSha256": "4e0019eb74febd2cc8c2bea30f331e0607206b3f5989e51d2d90d75461ef5cb3",
+ "green": 15,
+ "total": 15,
+ "silent": 0,
+ "visibleWindows": 0,
+ "results": [
+  {
+   "id": "01",
+   "name": "düz <img src>",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "plain-640x426.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 640×426"
+     ],
+     "diag": [
+      "copy_start:quickhover:scale",
+      "candidate_attempt:quickhover:scale",
+      "candidate_prepared:quickhover:scale:640x426",
+      "copy_complete:quickhover:scale:640x426"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 640,
+      "height": 426,
+      "bytes": 6424,
+      "rgb": [
+       115,
+       147,
+       87
+      ],
+      "sha256": "21974e7a9aa5ae0f9634a4702b5e8bc49c997946306236be1530e12618e53422"
+     },
+     "pass": true,
+     "matched": "plain-640x426.png",
+     "verdict": "match",
+     "clipSummary": "640x426 6424B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "02",
+   "name": "yalnız srcset (1600w, DOM 96px)",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "ss-1600x1066.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1600×1066"
+     ],
+     "diag": [
+      "copy_start:srcset",
+      "candidate_attempt:srcset",
+      "candidate_prepared:srcset:1600x1066",
+      "copy_complete:srcset:1600x1066"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1600,
+      "height": 1066,
+      "bytes": 34456,
+      "rgb": [
+       107,
+       66,
+       95
+      ],
+      "sha256": "95746f5be8782b3e1434d156a939e767ca2306ab9fe3642be646b61d00c4cb74"
+     },
+     "pass": true,
+     "matched": "ss-1600x1066.png",
+     "verdict": "match",
+     "clipSummary": "1600x1066 34456B"
+    },
+    {
+     "id": "t2",
+     "expect": "sc-1600x1066.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1600×1066",
+      "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et"
+     ],
+     "diag": [
+      "copy_start:srcset",
+      "candidate_attempt:srcset",
+      "candidate_prepared:srcset:1600x1066",
+      "copy_complete:srcset:1600x1066"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1600,
+      "height": 1066,
+      "bytes": 34456,
+      "rgb": [
+       202,
+       92,
+       133
+      ],
+      "sha256": "44493908b86fee93dcf32aa3db54efc1ebfc72450fe772ff3807e0e7933cbf7d"
+     },
+     "pass": true,
+     "matched": "sc-1600x1066.png",
+     "verdict": "match",
+     "clipSummary": "1600x1066 34456B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "03",
+   "name": "<picture> avif/webp + fallback",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "pic-1600x1066.webp",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1600×1066"
+     ],
+     "diag": [
+      "copy_start:picture-srcset",
+      "candidate_attempt:picture-srcset",
+      "candidate_prepared:picture-srcset:1600x1066",
+      "copy_complete:picture-srcset:1600x1066"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1600,
+      "height": 1066,
+      "bytes": 35589,
+      "rgb": [
+       98,
+       123,
+       94
+      ],
+      "sha256": "b315f5fbb03bbef4ad5ce01727c85fc21fce619d05d75759062fdb1df436d123"
+     },
+     "pass": true,
+     "matched": "pic-1600x1066.webp",
+     "verdict": "match",
+     "clipSummary": "1600x1066 35589B"
+    },
+    {
+     "id": "t2",
+     "expect": "pic-1600x1066.webp",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1600×1066",
+      "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et"
+     ],
+     "diag": [
+      "copy_start:picture-srcset",
+      "candidate_attempt:picture-srcset",
+      "candidate_prepared:picture-srcset:1600x1066",
+      "copy_complete:picture-srcset:1600x1066"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1600,
+      "height": 1066,
+      "bytes": 140379,
+      "rgb": [
+       99,
+       121,
+       96
+      ],
+      "sha256": "422f360c71bccd4a4b6730dd639059dd8441da2cf1445e04215037d310593df6"
+     },
+     "pass": true,
+     "matched": "pic-1600x1066.webp",
+     "verdict": "match",
+     "clipSummary": "1600x1066 140379B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "04",
+   "name": "lazy: data-src / loading=lazy / IntersectionObserver",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "lz-1200x800.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1200×800"
+     ],
+     "diag": [
+      "copy_start:data-src",
+      "candidate_attempt:data-src",
+      "candidate_prepared:data-src:1200x800",
+      "copy_complete:data-src:1200x800"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1200,
+      "height": 800,
+      "bytes": 20097,
+      "rgb": [
+       93,
+       88,
+       103
+      ],
+      "sha256": "7b234bfbfd96b30d90e3a18afc6d8b4dc2debd990ea6d63d6aa091109a07d36b"
+     },
+     "pass": true,
+     "matched": "lz-1200x800.png",
+     "verdict": "match",
+     "clipSummary": "1200x800 20097B"
+    },
+    {
+     "id": "t2",
+     "expect": "lz2-1600x1066.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1600×1066",
+      "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et"
+     ],
+     "diag": [
+      "copy_start:quickhover:scale",
+      "candidate_attempt:quickhover:scale",
+      "candidate_prepared:quickhover:scale:1600x1066",
+      "copy_complete:quickhover:scale:1600x1066"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1600,
+      "height": 1066,
+      "bytes": 34455,
+      "rgb": [
+       131,
+       110,
+       145
+      ],
+      "sha256": "b9a3a968411ffe3ffc8ec331a2e5bb57815ad93a5f636d55344e389972f8eb76"
+     },
+     "pass": true,
+     "matched": "lz2-1600x1066.png",
+     "verdict": "match",
+     "clipSummary": "1600x1066 34455B"
+    },
+    {
+     "id": "t3",
+     "expect": "lz3-900x600.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 900×600"
+     ],
+     "diag": [
+      "copy_start:quickhover:scale",
+      "candidate_attempt:quickhover:scale",
+      "candidate_prepared:quickhover:scale:900x600",
+      "copy_complete:quickhover:scale:900x600"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 900,
+      "height": 600,
+      "bytes": 11919,
+      "rgb": [
+       120,
+       90,
+       150
+      ],
+      "sha256": "26f3f72d037d63175d154bb3ddbe6fdc0a8c459ce4c9ef1b2728d4789a0f3138"
+     },
+     "pass": true,
+     "matched": "lz3-900x600.png",
+     "verdict": "match",
+     "clipSummary": "900x600 11919B"
+    },
+    {
+     "id": "t4",
+     "expect": "lz4-1400x933.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1400×933"
+     ],
+     "diag": [
+      "copy_start:data-srcset",
+      "candidate_attempt:data-srcset",
+      "candidate_prepared:data-srcset:1400x933",
+      "copy_complete:data-srcset:1400x933"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1400,
+      "height": 933,
+      "bytes": 26986,
+      "rgb": [
+       155,
+       101,
+       215
+      ],
+      "sha256": "b576fcf28530b9a406c397591ac09aaef19c7cd7a88b9a08bfce9ed8d4e54d43"
+     },
+     "pass": true,
+     "matched": "lz4-1400x933.png",
+     "verdict": "match",
+     "clipSummary": "1400x933 26986B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "05",
+   "name": "CSS background-image (inline + class)",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "bg-1000x600.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1000×600"
+     ],
+     "diag": [
+      "copy_start:background-image",
+      "candidate_attempt:background-image",
+      "candidate_prepared:background-image:1000x600",
+      "copy_complete:background-image:1000x600"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1000,
+      "height": 600,
+      "bytes": 13045,
+      "rgb": [
+       66,
+       99,
+       79
+      ],
+      "sha256": "5027653ff0ca098e59d672c25b853bbf3016d88df79f5fe9942ff5e9bcd6c747"
+     },
+     "pass": true,
+     "matched": "bg-1000x600.png",
+     "verdict": "match",
+     "clipSummary": "1000x600 13045B"
+    },
+    {
+     "id": "t2",
+     "expect": "bg3-900x540.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 900×540",
+      "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et"
+     ],
+     "diag": [
+      "copy_start:background-image",
+      "candidate_attempt:background-image",
+      "candidate_prepared:background-image:900x540",
+      "copy_complete:background-image:900x540"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 900,
+      "height": 540,
+      "bytes": 10717,
+      "rgb": [
+       81,
+       119,
+       102
+      ],
+      "sha256": "edb3f66f44672b0747ed4a1c5bc8414d01a48f1ec4453b4e4490f817f535718a"
+     },
+     "pass": true,
+     "matched": "bg3-900x540.png",
+     "verdict": "match",
+     "clipSummary": "900x540 10717B"
+    },
+    {
+     "id": "t3",
+     "expect": "bg2-1200x720.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1200×720"
+     ],
+     "diag": [
+      "copy_start:background-image",
+      "candidate_attempt:background-image",
+      "candidate_prepared:background-image:1200x720",
+      "copy_complete:background-image:1200x720"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1200,
+      "height": 720,
+      "bytes": 18166,
+      "rgb": [
+       146,
+       121,
+       136
+      ],
+      "sha256": "48c08cfda03680a4ad8b7ecc2c1fa07f281423e9ff8e84ff816ff61789972aa7"
+     },
+     "pass": true,
+     "matched": "bg2-1200x720.png",
+     "verdict": "match",
+     "clipSummary": "1200x720 18166B"
+    },
+    {
+     "id": "t4",
+     "expect": "bg4-800x480.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 800×480"
+     ],
+     "diag": [
+      "copy_start:background-image",
+      "candidate_attempt:background-image",
+      "candidate_prepared:background-image:800x480",
+      "copy_complete:background-image:800x480"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 800,
+      "height": 480,
+      "bytes": 8738,
+      "rgb": [
+       188,
+       112,
+       81
+      ],
+      "sha256": "9adb131e3c12362b285c8ef52fcb3530a825cfed09cc5df4ac0235412dee5b5c"
+     },
+     "pass": true,
+     "matched": "bg4-800x480.png",
+     "verdict": "match",
+     "clipSummary": "800x480 8738B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "06",
+   "name": "canvas (temiz + taint)",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "cv-800x500.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 800×500"
+     ],
+     "diag": [
+      "copy_start:canvas",
+      "candidate_attempt:canvas",
+      "candidate_prepared:canvas:800x500",
+      "copy_complete:canvas:800x500"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 800,
+      "height": 500,
+      "bytes": 9114,
+      "rgb": [
+       60,
+       93,
+       71
+      ],
+      "sha256": "effc5c31a45da79d41acb7c8a9a676c3093f9c3da1b96153cb196d417bdf7ebd"
+     },
+     "pass": true,
+     "matched": "cv-800x500.png",
+     "verdict": "match",
+     "clipSummary": "800x500 9114B"
+    },
+    {
+     "id": "t2",
+     "expect": null,
+     "expectError": true,
+     "toasts": [
+      "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et",
+      "Koppy: Görsel hazırlanıyor…",
+      "Koppy: Canvas başka bir siteden görsel içeriyor (CORS) — tarayıcı kopyalamaya izin vermiyor"
+     ],
+     "diag": [
+      "copy_start:canvas",
+      "candidate_attempt:canvas",
+      "candidate_failed:canvas",
+      "copy_failed:decode"
+     ],
+     "clip": {
+      "types": [
+       "text/plain"
+      ],
+      "text": "koppy-sentinel-t2"
+     },
+     "pass": true,
+     "verdict": "visible-error",
+     "clipSummary": "no-image"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "07",
+   "name": "inline SVG",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": null,
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 400×250"
+     ],
+     "diag": [
+      "copy_start:inline-svg",
+      "candidate_attempt:inline-svg",
+      "candidate_prepared:inline-svg:400x250",
+      "copy_complete:inline-svg:400x250"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 400,
+      "height": 250,
+      "bytes": 4906,
+      "rgb": [
+       200,
+       40,
+       40
+      ],
+      "sha256": "2efeef067cbb209a910be85feb62fa0af01fe1c87c06151eb539469e7a1dc8b1"
+     },
+     "pass": true,
+     "verdict": "match",
+     "clipSummary": "400x250 4906B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "08",
+   "name": "data: URI görsel",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "dp-300x200.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 300×200"
+     ],
+     "diag": [
+      "copy_start:data-uri",
+      "candidate_attempt:data-uri",
+      "candidate_prepared:data-uri:300x200",
+      "copy_complete:data-uri:300x200"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 300,
+      "height": 200,
+      "bytes": 1967,
+      "rgb": [
+       62,
+       112,
+       138
+      ],
+      "sha256": "56a8ff322a691d351f64d3afa4d6210451e3e576c3c35d3ae8fe5a098721ab5a"
+     },
+     "pass": true,
+     "matched": "dp-300x200.png",
+     "verdict": "match",
+     "clipSummary": "300x200 1967B"
+    },
+    {
+     "id": "t2",
+     "expect": null,
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 320×200",
+      "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et"
+     ],
+     "diag": [
+      "copy_start:data-uri",
+      "candidate_attempt:data-uri",
+      "candidate_prepared:data-uri:320x200",
+      "copy_complete:data-uri:320x200"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 320,
+      "height": 200,
+      "bytes": 1746,
+      "rgb": [
+       30,
+       120,
+       200
+      ],
+      "sha256": "afd5cd0b49eb2cd486fefb4b0eb4e7a6957bce7d7b0f2c32fa6a7d93445c9cf2"
+     },
+     "pass": true,
+     "verdict": "match",
+     "clipSummary": "320x200 1746B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "09",
+   "name": "blob: URL görsel",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "bl-1200x800.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1200×800"
+     ],
+     "diag": [
+      "copy_start:blob",
+      "candidate_attempt:blob",
+      "candidate_prepared:blob:1200x800",
+      "copy_complete:blob:1200x800"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1200,
+      "height": 800,
+      "bytes": 20098,
+      "rgb": [
+       76,
+       91,
+       70
+      ],
+      "sha256": "52863713449cdad3cb4f5e7873e003c5b7d7465f44bfa58f65ec74755b6be37e"
+     },
+     "pass": true,
+     "matched": "bl-1200x800.png",
+     "verdict": "match",
+     "clipSummary": "1200x800 20098B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "10",
+   "name": "link'li küçük thumbnail → href büyük görsel",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "lk-1600x1066.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1600×1066"
+     ],
+     "diag": [
+      "copy_start:href",
+      "candidate_attempt:href",
+      "candidate_prepared:href:1600x1066",
+      "copy_complete:href:1600x1066"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1600,
+      "height": 1066,
+      "bytes": 34455,
+      "rgb": [
+       96,
+       99,
+       83
+      ],
+      "sha256": "d49185d3534160eca3438f3cd159d9018a947a202f1c6b943b6323950b5d4a6c"
+     },
+     "pass": true,
+     "matched": "lk-1600x1066.png",
+     "verdict": "match",
+     "clipSummary": "1600x1066 34455B"
+    },
+    {
+     "id": "t2",
+     "expect": "lk2-800x533.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 800×533",
+      "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et"
+     ],
+     "diag": [
+      "copy_start:quickhover:scale",
+      "candidate_attempt:quickhover:scale",
+      "candidate_prepared:quickhover:scale:800x533",
+      "copy_complete:quickhover:scale:800x533"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 800,
+      "height": 533,
+      "bytes": 9699,
+      "rgb": [
+       142,
+       69,
+       131
+      ],
+      "sha256": "7dc120c7d321318b479f34d5cbdcf9538cbd6e5e31d703aebdce104a2c324985"
+     },
+     "pass": true,
+     "matched": "lk2-800x533.png",
+     "verdict": "match",
+     "clipSummary": "800x533 9699B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "11",
+   "name": "hotlink koruması (Referer, fetch 403)",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "hl-1200x800.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1200×800"
+     ],
+     "diag": [
+      "copy_start:quickhover:force",
+      "candidate_attempt:quickhover:force",
+      "candidate_prepared:quickhover:force:1200x800",
+      "copy_complete:quickhover:force:1200x800"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1200,
+      "height": 800,
+      "bytes": 20099,
+      "rgb": [
+       96,
+       160,
+       149
+      ],
+      "sha256": "d86603a92161b2008f6eec614122405a907ee36489101b9bd784a2244c4262c7"
+     },
+     "pass": true,
+     "matched": "hl-1200x800.png",
+     "verdict": "match",
+     "clipSummary": "1200x800 20099B"
+    }
+   ],
+   "gmCalls": [
+    {
+     "url": "https://hot.matrix.test/hl-1200x800.png",
+     "status": 403,
+     "referer": "https://m.matrix.test/p/11"
+    },
+    {
+     "url": "https://hot.matrix.test/hl-1200x800.png",
+     "status": 200,
+     "referer": null
+    }
+   ],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "12",
+   "name": "CORS başlığı olmayan host (GM yedeği)",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "nc-900x600.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 900×600"
+     ],
+     "diag": [
+      "copy_start:quickhover:scale",
+      "candidate_attempt:quickhover:scale",
+      "candidate_prepared:quickhover:scale:900x600",
+      "copy_complete:quickhover:scale:900x600"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 900,
+      "height": 600,
+      "bytes": 11918,
+      "rgb": [
+       139,
+       195,
+       178
+      ],
+      "sha256": "c276081a022dab22ca7d256875b24f79a2a30ea96d5340072e3f4366b2d25adb"
+     },
+     "pass": true,
+     "matched": "nc-900x600.png",
+     "verdict": "match",
+     "clipSummary": "900x600 11918B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "13",
+   "name": "shadow DOM içinde görsel",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "sh-1200x800.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1200×800"
+     ],
+     "diag": [
+      "copy_start:srcset",
+      "candidate_attempt:srcset",
+      "candidate_prepared:srcset:1200x800",
+      "copy_complete:srcset:1200x800"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1200,
+      "height": 800,
+      "bytes": 20099,
+      "rgb": [
+       140,
+       205,
+       106
+      ],
+      "sha256": "9a4fe2ad07a1f3be51d6137bad157dc4f45ea8331023cedca9e19aa023d793c2"
+     },
+     "pass": true,
+     "matched": "sh-1200x800.png",
+     "verdict": "match",
+     "clipSummary": "1200x800 20099B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "14",
+   "name": "64px thumbnail (srcset w / x-descriptor)",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "th2-1600x1600.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1600×1600"
+     ],
+     "diag": [
+      "copy_start:srcset",
+      "candidate_attempt:srcset",
+      "candidate_prepared:srcset:1600x1600",
+      "copy_complete:srcset:1600x1600"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1600,
+      "height": 1600,
+      "bytes": 51507,
+      "rgb": [
+       126,
+       101,
+       67
+      ],
+      "sha256": "a167731e790d8044fb672784ee0458f402fce787e834b06d9df257360aa85917"
+     },
+     "pass": true,
+     "matched": "th2-1600x1600.png",
+     "verdict": "match",
+     "clipSummary": "1600x1600 51507B"
+    },
+    {
+     "id": "t2",
+     "expect": "th-1600x1600.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1600×1600",
+      "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et"
+     ],
+     "diag": [
+      "copy_start:srcset",
+      "candidate_attempt:srcset",
+      "candidate_prepared:srcset:1600x1600",
+      "copy_complete:srcset:1600x1600"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1600,
+      "height": 1600,
+      "bytes": 51508,
+      "rgb": [
+       150,
+       108,
+       124
+      ],
+      "sha256": "17b5dd0b4ddc04cbb2c084679f59481182040a71e0c5e0c2503615bc1fbfe159"
+     },
+     "pass": true,
+     "matched": "th-1600x1600.png",
+     "verdict": "match",
+     "clipSummary": "1600x1600 51508B"
+    },
+    {
+     "id": "t3",
+     "expect": "th3-1600x1600.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1600×1600"
+     ],
+     "diag": [
+      "copy_start:srcset",
+      "candidate_attempt:srcset",
+      "candidate_prepared:srcset:1600x1600",
+      "copy_complete:srcset:1600x1600"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1600,
+      "height": 1600,
+      "bytes": 51509,
+      "rgb": [
+       123,
+       86,
+       83
+      ],
+      "sha256": "20b74de3b288a1fd2eaad7956a62ce6c25a0286cb797efa8eabfb0f440a3d85a"
+     },
+     "pass": true,
+     "matched": "th3-1600x1600.png",
+     "verdict": "match",
+     "clipSummary": "1600x1600 51509B"
+    },
+    {
+     "id": "t4",
+     "expect": "th4-1600x1600.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 1600×1600"
+     ],
+     "diag": [
+      "copy_start:srcset",
+      "candidate_attempt:srcset",
+      "candidate_prepared:srcset:1600x1600",
+      "copy_complete:srcset:1600x1600"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 1600,
+      "height": 1600,
+      "bytes": 51509,
+      "rgb": [
+       122,
+       70,
+       158
+      ],
+      "sha256": "77693245b94de38721bc20b12fbd21ea1dc57d8933778559dba06af2e090f642"
+     },
+     "pass": true,
+     "matched": "th4-1600x1600.png",
+     "verdict": "match",
+     "clipSummary": "1600x1600 51509B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  },
+  {
+   "id": "15",
+   "name": "100px yer tutucu + atada 425px gerçek görsel",
+   "evalErr": null,
+   "targets": [
+    {
+     "id": "t1",
+     "expect": "ph-425x425.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 425×425"
+     ],
+     "diag": [
+      "copy_start:near-img",
+      "candidate_attempt:near-img",
+      "candidate_prepared:near-img:425x425",
+      "copy_complete:near-img:425x425"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 425,
+      "height": 425,
+      "bytes": 4874,
+      "rgb": [
+       174,
+       104,
+       131
+      ],
+      "sha256": "5c153556a15afe26cd9d5f360c0a90b1f1e28ec902b867f8204ae14246022312"
+     },
+     "pass": true,
+     "matched": "ph-425x425.png",
+     "verdict": "match",
+     "clipSummary": "425x425 4874B"
+    },
+    {
+     "id": "t2",
+     "expect": "ph2-425x425.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 425×425",
+      "Koppy: HUD'a bağlanmadı — Kontrol Merkezi › Köprü › Bağlantıyı test et"
+     ],
+     "diag": [
+      "copy_start:near-data-old-hires",
+      "candidate_attempt:near-data-old-hires",
+      "candidate_prepared:near-data-old-hires:425x425",
+      "copy_complete:near-data-old-hires:425x425"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 425,
+      "height": 425,
+      "bytes": 4870,
+      "rgb": [
+       102,
+       81,
+       101
+      ],
+      "sha256": "89633e7e547f2636487ffd26914236e601b1eb9cad754b7fc088e8acbb58c4b9"
+     },
+     "pass": true,
+     "matched": "ph2-425x425.png",
+     "verdict": "match",
+     "clipSummary": "425x425 4870B"
+    },
+    {
+     "id": "t3",
+     "expect": "ph3-425x425.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 425×425"
+     ],
+     "diag": [
+      "copy_start:href",
+      "candidate_attempt:href",
+      "candidate_prepared:href:425x425",
+      "copy_complete:href:425x425"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 425,
+      "height": 425,
+      "bytes": 4871,
+      "rgb": [
+       103,
+       127,
+       96
+      ],
+      "sha256": "591c63465c037ba4c7f5484b7aa6c3a7b45414e8a68f267587c24d1ecf99a5d2"
+     },
+     "pass": true,
+     "matched": "ph3-425x425.png",
+     "verdict": "match",
+     "clipSummary": "425x425 4871B"
+    },
+    {
+     "id": "t4",
+     "expect": "ph4-425x425.png",
+     "expectError": false,
+     "toasts": [
+      "Koppy: Görsel hazırlanıyor…",
+      "Kopyalandı: 425×425"
+     ],
+     "diag": [
+      "copy_start:near-under",
+      "candidate_attempt:near-under",
+      "candidate_prepared:near-under:425x425",
+      "copy_complete:near-under:425x425"
+     ],
+     "clip": {
+      "types": [
+       "image/png"
+      ],
+      "width": 425,
+      "height": 425,
+      "bytes": 4875,
+      "rgb": [
+       135,
+       63,
+       123
+      ],
+      "sha256": "a6276d81aea843cb931296d557640045a4c88529b5b9ed4b96412a6e13bfa1ea"
+     },
+     "pass": true,
+     "matched": "ph4-425x425.png",
+     "verdict": "match",
+     "clipSummary": "425x425 4875B"
+    }
+   ],
+   "gmCalls": [],
+   "pageErrors": [],
+   "pass": true
+  }
+ ]
+}

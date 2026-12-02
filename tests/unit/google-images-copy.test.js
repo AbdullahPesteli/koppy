@@ -1145,3 +1145,22 @@ test("stack persists in IndexedDB and is restored by a new controller", async ()
     await new Promise(r => setTimeout(r, 30));
     assert.equal(idb.data.size, 0);
 });
+
+test("K38: small placeholder -> larger source on a near ancestor wins (opt-in), ladder untouched otherwise", () => {
+    const html = `<!doctype html><body>
+      <div data-old-hires="https://cdn.example.com/hires-1000.jpg"><img id="a" src="https://cdn.example.com/ph-100.png"></div>
+      <div><img id="b" src="https://cdn.example.com/ph2-100.png"><img id="big" src="https://cdn.example.com/real-425.png"></div>
+      <a href="https://cdn.example.com/full.jpg"><img id="c" src="https://cdn.example.com/th-100.png"></a>
+      <img id="d" src="https://cdn.example.com/plain-800.png"></body>`;
+    const dom = new JSDOM(html, { url: "https://shop.example.com/p" });
+    const doc = dom.window.document;
+    const small = (id, nw) => { const el = makeVisible(doc.getElementById(id), 100, 100); Object.defineProperty(el, "naturalWidth", { value: nw }); Object.defineProperty(el, "complete", { value: true }); return el; };
+    const a = small("a", 100), b = small("b", 100), big = small("big", 425), c = small("c", 100), d = small("d", 800);
+    const opts = { baseUrl: dom.window.location.href, nearAncestors: true };
+    assert.equal(Koppy.resolveQuickHoverImageCandidates(a, opts)[0].url, "https://cdn.example.com/hires-1000.jpg");
+    assert.equal(Koppy.resolveQuickHoverImageCandidates(b, opts)[0].url, "https://cdn.example.com/real-425.png");
+    assert.equal(Koppy.resolveQuickHoverImageCandidates(c, opts)[0].url, "https://cdn.example.com/full.jpg");
+    // without opt-in (⌘C before idle) the placeholder stays first; a big element is never searched
+    assert.equal(Koppy.resolveQuickHoverImageCandidates(a, { baseUrl: dom.window.location.href })[0].url, "https://cdn.example.com/ph-100.png");
+    assert.equal(Koppy.resolveQuickHoverImageCandidates(d, opts)[0].url, "https://cdn.example.com/plain-800.png");
+});
