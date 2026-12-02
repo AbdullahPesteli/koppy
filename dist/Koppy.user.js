@@ -38076,6 +38076,57 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         };
     }
 
+    // K40: a <video> is a copy surface. The candidate paints the frame that is on screen at the
+    // instant of Cmd+C at the video's NATURAL resolution (videoWidth x videoHeight, never the CSS box).
+    const VIDEO_PROTECTED_MESSAGE = "Bu videonun karesi tarayıcı tarafından korunuyor (CORS/DRM)";
+    const videoCanvases = typeof WeakMap === "function" ? new WeakMap() : null;
+    function videoCanvasFor(element) {
+        const doc = element.ownerDocument;
+        let canvas = videoCanvases && videoCanvases.get(element);
+        if (!canvas) { canvas = doc.createElement("canvas"); if (videoCanvases) videoCanvases.set(element, canvas); }
+        return canvas;
+    }
+    function videoNaturalSize(element) {
+        return { width: Number(element.videoWidth) || 0, height: Number(element.videoHeight) || 0 };
+    }
+    function paintVideoFrame(element) {
+        const size = videoNaturalSize(element);
+        if (!size.width || !size.height) throw new Error("Video henüz kare üretmedi — oynatıp tekrar dene");
+        if (element.mediaKeys) throw new Error(VIDEO_PROTECTED_MESSAGE);
+        const canvas = videoCanvasFor(element);
+        canvas.width = size.width; canvas.height = size.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(element, 0, 0, element.videoWidth, element.videoHeight);
+        return canvas;
+    }
+    // Silent hover warm-up: sizes the canvas and learns about taint with a 1x1 read. No UI, no clipboard.
+    function warmVideoFrame(element) {
+        try {
+            const canvas = paintVideoFrame(element);
+            canvas.getContext("2d").getImageData(0, 0, 1, 1);
+            return { ok: true };
+        } catch (error) { return { ok: false, error }; }
+    }
+    function videoFrameCandidate(element) {
+        return {
+            url: "inline:video-frame", element, source: "video-frame", volatile: true,
+            load() {
+                return new Promise((resolve, reject) => {
+                    try {
+                        const canvas = paintVideoFrame(element); // synchronous: the frame of THIS instant
+                        // Distinct frames of one video must not collapse into one "duplicate" stack card.
+                        this.url = "inline:video-frame@" + (Math.round((Number(element.currentTime) || 0) * 1000) / 1000);
+                        canvas.toBlob(blob => blob && blob.size ? resolve({ blob, finalUrl: "inline:video-frame" })
+                            : reject(new Error("Video karesi boş — alınamadı")), "image/png");
+                    } catch (error) {
+                        reject(error && error.name === "SecurityError" ? new Error(VIDEO_PROTECTED_MESSAGE)
+                            : error instanceof Error ? error : new Error("Video karesi alınamadı"));
+                    }
+                });
+            },
+        };
+    }
+
     function svgCandidate(element) {
         return {
             url: "inline:svg", element, source: "inline-svg", volatile: true,
@@ -38174,7 +38225,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         const tagName = String(element.nodeName || "").toUpperCase();
         if (tagName === "IMG") return true;
         if (inlineSurfaceKind(element)) return true;
-        if (tagName === "VIDEO" && (element.poster || (element.getAttribute && element.getAttribute("poster")))) return true;
+        if (tagName === "VIDEO") return true; // K40: every video is a surface; Cmd+C copies the current frame
         if (tagName === "IMAGE" && element.getAttribute && (element.getAttribute("href") || element.getAttribute("xlink:href"))) return true;
         return imageUrlsFromBackground(element, element.ownerDocument && element.ownerDocument.baseURI).length > 0;
     }
@@ -38338,7 +38389,17 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         documentUrlsFromElement(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source, candidate));
         if (rule) add(rule.imgSrc, "quickhover-visible");
         const kind = inlineSurfaceKind(element);
-        if (kind === "canvas") candidates.push(canvasCandidate(element));
+        if (String(element.nodeName).toUpperCase() === "VIDEO") {
+            // The frame comes FIRST and, once the video has decoded anything, ALONE: a taint/DRM
+            // failure must be reported, never papered over by copying the poster as if it were the frame.
+            const decoded = videoNaturalSize(element).width > 0;
+            candidates.length = 0; seen.clear();
+            if (decoded) candidates.push(videoFrameCandidate(element));
+            else { // nothing decoded yet: the poster is the only honest picture, the frame candidate is the fallback
+                imageUrlsFromMediaElement(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source));
+                candidates.push(videoFrameCandidate(element));
+            }
+        } else if (kind === "canvas") candidates.push(canvasCandidate(element));
         else if (kind === "svg") candidates.push(svgCandidate(element));
         else if (isImg) {
             const inline = inlineImageUrl(element.currentSrc || element.src || (element.getAttribute && element.getAttribute("src")));
@@ -39930,7 +39991,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 notAnImage: isGoogleImagesLocation(locationLike) && isTinyNonResultItem(image) && !isGoogleResultImage(image),
             };
             const warmTarget = current;
-            if (isGecko && candidates.length) {
+            if (String(image.nodeName).toUpperCase() === "VIDEO") warmVideoFrame(image); // K40: silent, no indicator
+            if (isGecko && candidates.length && String(image.nodeName).toUpperCase() !== "VIDEO") {
                 const timer = (windowLike && windowLike.setTimeout ? windowLike.setTimeout.bind(windowLike) : setTimeout);
                 timer(() => { if (current === warmTarget) warmCurrent(warmTarget); }, 120);
             }
@@ -40135,6 +40197,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 // The only passive affordance is the calm two-or-more Copies badge.
                 feedback.complete(copyState.element, prepared.width, prepared.height, prepared.isThumbnailFallback, null);
                 let message = (prepared.isThumbnailFallback ? "Önizleme kopyalandı: " : "Kopyalandı: ") + prepared.width + "×" + prepared.height;
+                if (prepared.source === "video-frame") message += " · video karesi";
+                else if (prepared.source === "poster") message += " · video posteri (kare henüz yok)";
                 if (stacked.reason === "byte-limit") message += " · Son Kopyalar'a sığmadı";
                 if (stacked.reason === "duplicate") message += " · Son Kopyalar'da zaten var";
                 notify(message, stacked.reason ? "progress" : "success");

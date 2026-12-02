@@ -1,0 +1,38 @@
+{
+  "site": "commons",
+  "url": "https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_4K.webm",
+  "rows": [
+    {
+      "try": 1,
+      "video": {
+        "css": "800x450",
+        "vh": 0,
+        "vw": 0,
+        "x": 664,
+        "y": 341.5
+      },
+      "hoverIndicators": 0,
+      "toast": "Kopyalandı: 960×540"
+    },
+    {
+      "try": 2,
+      "video": {
+        "css": "800x450",
+        "vh": 0,
+        "vw": 0,
+        "x": 664,
+        "y": 341.5
+      },
+      "hoverIndicators": 1,
+      "toast": "Kopyalandı: 960×540 · Son Kopyalar'da zaten var"
+    }
+  ],
+  "video": {
+    "h": 0,
+    "paused": true,
+    "rs": 0,
+    "src": "",
+    "t": 0,
+    "w": 0
+  }
+}

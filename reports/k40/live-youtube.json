@@ -1,0 +1,38 @@
+{
+  "site": "youtube",
+  "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+  "rows": [
+    {
+      "try": 1,
+      "video": {
+        "css": "756x567",
+        "vh": 240,
+        "vw": 320,
+        "x": 433.6999969482422,
+        "y": 351.5
+      },
+      "hoverIndicators": 0,
+      "toast": "Kopyalandı: 320×240 · video karesi"
+    },
+    {
+      "try": 2,
+      "video": {
+        "css": "756x567",
+        "vh": 240,
+        "vw": 320,
+        "x": 433.6999969482422,
+        "y": 351.5
+      },
+      "hoverIndicators": 0,
+      "toast": "Kopyalandı: 320×240 · video karesi"
+    }
+  ],
+  "video": {
+    "h": 240,
+    "paused": true,
+    "rs": 4,
+    "src": "blob:https://www.youtube.com/55e65049-7ed2-40e9-9c3d-112f062",
+    "t": 0,
+    "w": 320
+  }
+}
