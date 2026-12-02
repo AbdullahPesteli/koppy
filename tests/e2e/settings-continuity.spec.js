@@ -53,7 +53,10 @@ for (const action of ['escape', 'cancel', 'save']) {
         const frame = await openDetails(page);
         if (action === 'escape') await frame.locator('#koppy-settings-search').press('Escape');
         else {
-            if (action === 'save') await frame.locator('#pv-prefs_field_debug').check();
+            if (action === 'save') {
+                await frame.locator('#pv-prefs_section_header_4').click(); // the debug field lives in the last category
+                await frame.locator('#pv-prefs_field_debug').check();
+            }
             const button = frame.locator(action === 'save' ? '#pv-prefs_saveBtn' : '#pv-prefs_closeBtn');
             await button.focus();
             await page.keyboard.press('Enter');
