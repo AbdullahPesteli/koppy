@@ -37619,8 +37619,29 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
 
     function parseSrcset(srcset, baseUrl) {
         if (!srcset) return [];
-        return String(srcset).split(",").map(item => {
-            const match = item.trim().match(/^(\S+)\s*(?:(\d+(?:\.\d+)?)(w|x))?$/);
+        // K33: HTML srcset grammar — a URL is a whitespace-delimited run and MAY contain commas
+        // (CDN transforms such as ?tr=w_400,h_266); only a comma after the URL/descriptor separates entries.
+        const entries = [];
+        const text = String(srcset);
+        let at = 0;
+        while (at < text.length) {
+            while (at < text.length && /[\s,]/.test(text[at])) at += 1;
+            if (at >= text.length) break;
+            let end = at;
+            while (end < text.length && !/\s/.test(text[end])) end += 1;
+            let url = text.slice(at, end);
+            at = end;
+            let descriptor = "";
+            if (/,+$/.test(url)) url = url.replace(/,+$/, "");
+            else {
+                const comma = text.indexOf(",", at);
+                descriptor = text.slice(at, comma === -1 ? text.length : comma).trim();
+                at = comma === -1 ? text.length : comma + 1;
+            }
+            const d = descriptor.match(/^(\d+(?:\.\d+)?)(w|x)$/);
+            entries.push([url, url, d ? d[1] : undefined, d ? d[2] : undefined]);
+        }
+        return entries.map(match => {
             if (!match) return null;
             const url = normalizeCandidateUrl(match[1], baseUrl);
             if (!url || isKnownGoogleThumbnail(url)) return null;
@@ -37680,12 +37701,15 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         };
         // Deterministic order: the largest declared candidate across the <img>
         // srcset AND every <picture><source> wins, not whichever list is read first.
-        const scored = parseSrcset(element && element.getAttribute && element.getAttribute("srcset"), baseUrl)
-            .map(candidate => ({ url: candidate.url, score: candidate.score, source: "srcset" }));
+        // K33: lazy loaders keep the real candidates in data-srcset / data-lazy-srcset.
+        const srcsetAttrs = ["srcset", "data-srcset", "data-lazy-srcset"];
+        const scored = [];
+        srcsetAttrs.forEach(name => parseSrcset(element && element.getAttribute && element.getAttribute(name), baseUrl)
+            .forEach(candidate => scored.push({ url: candidate.url, score: candidate.score, source: name === "srcset" ? "srcset" : name })));
         const picture = element && element.closest && element.closest("picture");
         if (picture && picture.querySelectorAll) {
-            picture.querySelectorAll("source[srcset]").forEach(node => {
-                parseSrcset(node.getAttribute("srcset"), baseUrl).forEach(candidate => scored.push({ url: candidate.url, score: candidate.score, source: "picture-srcset" }));
+            picture.querySelectorAll("source").forEach(node => {
+                srcsetAttrs.forEach(name => parseSrcset(node.getAttribute(name), baseUrl).forEach(candidate => scored.push({ url: candidate.url, score: candidate.score, source: "picture-srcset" })));
             });
         }
         scored.sort((a, b) => b.score - a.score).forEach(candidate => add(candidate.url, candidate.source));
@@ -37706,16 +37730,30 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 : element.style && element.style.backgroundImage;
         } catch (_) {}
         if (!value || value === "none") return [];
-        const matches = String(value).matchAll(/url\(\s*(["']?)(.*?)\1\s*\)/gi);
+        const text = String(value);
+        const matches = text.matchAll(/url\(\s*(["']?)(.*?)\1\s*\)/gi);
         const candidates = [];
         const seen = new Set();
+        let order = 0;
         for (const match of matches) {
             const normalized = normalizeCandidateUrl(match[2], baseUrl);
             if (!normalized || seen.has(normalized)) continue;
             seen.add(normalized);
-            candidates.push({ url: normalized, source: "background-image" });
+            // K33: image-set(url(a) 1x, url(b) 6x) — the descriptor right after the url() ranks it.
+            const tail = text.slice(match.index + match[0].length, match.index + match[0].length + 16).match(/^\s*(\d+(?:\.\d+)?)(x|dppx)\b/i);
+            candidates.push({ url: normalized, source: "background-image", score: tail ? Number(tail[1]) : 0, order: order++ });
         }
-        return candidates;
+        return candidates.sort((a, b) => (b.score - a.score) || (a.order - b.order)).map(c => ({ url: c.url, source: c.source }));
+    }
+
+    // K33: <a href="big.jpg"><img thumb></a> — the link target is the real image (Pinterest / galleries).
+    function linkedImageUrls(element, baseUrl) {
+        const anchor = element && element.closest && element.closest("a[href]");
+        if (!anchor) return [];
+        const raw = anchor.getAttribute("href");
+        const url = normalizeCandidateUrl(raw, baseUrl);
+        if (!url) return [];
+        return /\.(?:png|apng|jpe?g|webp|gif|bmp|avif|svg)(?:$|[?#])/i.test(url) ? [{ url, source: "href" }] : [];
     }
 
     function imageUrlsFromMediaElement(element, baseUrl) {
@@ -37733,6 +37771,73 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             add(element.getAttribute("xlink:href"), "svg-xlink-href");
         }
         return entries;
+    }
+
+    function canvasCandidate(element) {
+        return {
+            url: "inline:canvas", element, source: "canvas", volatile: true,
+            load() {
+                return new Promise((resolve, reject) => {
+                    try {
+                        element.toBlob(blob => blob && blob.size ? resolve({ blob, finalUrl: "inline:canvas" })
+                            : reject(new Error("Canvas boş — görsel alınamadı")), "image/png");
+                    } catch (error) {
+                        reject(new Error(error && error.name === "SecurityError"
+                            ? "Canvas başka bir siteden görsel içeriyor (CORS) — tarayıcı kopyalamaya izin vermiyor"
+                            : "Canvas görseli alınamadı"));
+                    }
+                });
+            },
+        };
+    }
+
+    function svgCandidate(element) {
+        return {
+            url: "inline:svg", element, source: "inline-svg", volatile: true,
+            load() {
+                return new Promise((resolve, reject) => {
+                    try {
+                        const doc = element.ownerDocument;
+                        const win = doc && doc.defaultView;
+                        const clone = element.cloneNode(true);
+                        const rect = element.getBoundingClientRect();
+                        const vb = (element.viewBox && element.viewBox.baseVal) || null;
+                        let width = vb && vb.width || Number(element.getAttribute("width")) || rect.width;
+                        let height = vb && vb.height || Number(element.getAttribute("height")) || rect.height;
+                        // Never export smaller than what is on screen.
+                        const scale = Math.max(1, rect.width / (width || 1), rect.height / (height || 1));
+                        width = Math.round(width * scale); height = Math.round(height * scale);
+                        clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+                        clone.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+                        clone.setAttribute("width", String(width));
+                        clone.setAttribute("height", String(height));
+                        if (!clone.getAttribute("viewBox") && vb === null) clone.setAttribute("viewBox", "0 0 " + Math.round(rect.width) + " " + Math.round(rect.height));
+                        // Page CSS does not reach an SVG loaded as an image: bake in the paint properties.
+                        if (win && typeof win.getComputedStyle === "function") {
+                            const live = [element].concat(Array.from(element.querySelectorAll("*")));
+                            const copy = [clone].concat(Array.from(clone.querySelectorAll("*")));
+                            const props = ["fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity", "color", "font-family", "font-size", "font-weight"];
+                            for (let i = 0; i < live.length && i < 2000; i += 1) {
+                                const computed = win.getComputedStyle(live[i]);
+                                props.forEach(name => { const v = computed.getPropertyValue(name); if (v && copy[i] && copy[i].style) copy[i].style.setProperty(name, v); });
+                            }
+                        }
+                        const markup = new win.XMLSerializer().serializeToString(clone);
+                        resolve({ blob: new win.Blob([markup], { type: "image/svg+xml" }), finalUrl: "inline:svg" });
+                    } catch (error) {
+                        reject(new Error("SVG görseli alınamadı"));
+                    }
+                });
+            },
+        };
+    }
+
+    // K33: blob: and non-base64/SVG data: image sources (no network involved).
+    function inlineImageUrl(raw) {
+        const value = String(raw || "").trim();
+        if (/^blob:/i.test(value)) return value;
+        if (/^data:image\/(?:svg\+xml|png|jpe?g|webp|gif|bmp|avif)[;,]/i.test(value)) return value.length <= MAX_EMBEDDED_IMAGE_URL_CHARS ? value : null;
+        return null;
     }
 
     function documentUrlsFromElement(element, baseUrl) {
@@ -37765,10 +37870,25 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         return isImageSurface(element) || isDocumentSurface(element);
     }
 
+    // K33: canvas and inline <svg> are real pixels the user is looking at. Icon-sized ones
+    // (toolbar glyphs, buttons) stay native so a plain ⌘C is never hijacked.
+    const MIN_INLINE_SURFACE_PX = 48;
+    function inlineSurfaceKind(element) {
+        const tagName = String(element && element.nodeName || "").toUpperCase();
+        if (tagName !== "CANVAS" && tagName !== "SVG") return null;
+        if (tagName === "SVG" && element.ownerSVGElement) return null; // nested <svg>: the outer one is the surface
+        const rect = typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
+        const width = Number(element.clientWidth || (rect && rect.width) || 0), height = Number(element.clientHeight || (rect && rect.height) || 0);
+        if (width < MIN_INLINE_SURFACE_PX || height < MIN_INLINE_SURFACE_PX) return null;
+        if (element.closest && element.closest("button, [role='button'], input, select")) return null;
+        return tagName === "CANVAS" ? "canvas" : "svg";
+    }
+
     function isImageSurface(element) {
         if (!element || element.nodeType !== 1 || element.isConnected === false) return false;
         const tagName = String(element.nodeName || "").toUpperCase();
         if (tagName === "IMG") return true;
+        if (inlineSurfaceKind(element)) return true;
         if (tagName === "VIDEO" && (element.poster || (element.getAttribute && element.getAttribute("poster")))) return true;
         if (tagName === "IMAGE" && element.getAttribute && (element.getAttribute("href") || element.getAttribute("xlink:href"))) return true;
         return imageUrlsFromBackground(element, element.ownerDocument && element.ownerDocument.baseURI).length > 0;
@@ -37906,20 +38026,47 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
 
         // Picviewer already knows how to resolve many site-specific previews. Prefer that
         // answer, but do not require a site rule: the visible image remains a safe fallback.
+        // K33: a Picviewer rule answer ranks BELOW the page's own declared largest source
+        // (srcset / picture) and data-full|original|src, but above the visible currentSrc/src:
+        // a "scale"/tpRule answer must never beat a 1600w candidate with its 320px guess.
+        let rule = null;
         if (String(element.nodeName).toUpperCase() === "IMG" && typeof settings.resolvePic === "function") {
-            try {
-                const resolved = settings.resolvePic(element) || {};
-                add(resolved.src, "quickhover:" + (resolved.type || "resolved"));
-                if (Array.isArray(resolved.srcs)) resolved.srcs.forEach(url => add(url, "quickhover-srcs"));
-                add(resolved.imgSrc, "quickhover-visible");
-            } catch (_) {}
+            try { rule = settings.resolvePic(element) || {}; } catch (_) { rule = null; }
         }
+        const addRule = () => {
+            if (!rule) return;
+            add(rule.src, "quickhover:" + (rule.type || "resolved"));
+            if (Array.isArray(rule.srcs)) rule.srcs.forEach(url => add(url, "quickhover-srcs"));
+        };
 
+        // K33 source ladder (best first): picture>source / srcset largest -> data-full/original/src ->
+        // linked href (thumbnail inside <a href=big.jpg>) -> currentSrc -> src -> CSS background -> inline.
+        const isImg = String(element.nodeName).toUpperCase() === "IMG";
+        const sets = isImg ? imageSourceSet(element, baseUrl, true, false) : [];
+        sets.filter(candidate => /srcset$/i.test(candidate.source)).forEach(candidate => add(candidate.url, candidate.source, candidate));
         imageUrlsFromAttributes(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source));
+        linkedImageUrls(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source));
+        addRule();
         imageUrlsFromMediaElement(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source));
+        sets.filter(candidate => !/srcset$/i.test(candidate.source)).forEach(candidate => add(candidate.url, candidate.source, candidate));
         imageUrlsFromBackground(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source));
-        if (String(element.nodeName).toUpperCase() === "IMG") imageSourceSet(element, baseUrl, true, false).forEach(candidate => add(candidate.url, candidate.source, candidate));
         documentUrlsFromElement(element, baseUrl).forEach(candidate => add(candidate.url, candidate.source, candidate));
+        if (rule) add(rule.imgSrc, "quickhover-visible");
+        const kind = inlineSurfaceKind(element);
+        if (kind === "canvas") candidates.push(canvasCandidate(element));
+        else if (kind === "svg") candidates.push(svgCandidate(element));
+        else if (isImg) {
+            const inline = inlineImageUrl(element.currentSrc || element.src || (element.getAttribute && element.getAttribute("src")));
+            if (inline && !seen.has(inline)) { seen.add(inline); candidates.push({ url: inline, element, source: /^blob:/i.test(inline) ? "blob" : "data-uri", inline: true }); }
+        }
+        if (!isImg) {
+            // CSS-background surface drawn from a data:/blob: url()
+            const bgRaw = (() => { try { const w = element.ownerDocument && element.ownerDocument.defaultView; return w && w.getComputedStyle(element).backgroundImage || ""; } catch (_) { return ""; } })();
+            for (const m of String(bgRaw).matchAll(/url\(\s*(["']?)((?:blob|data):.*?)\1\s*\)/gi)) {
+                const inline = inlineImageUrl(m[2]);
+                if (inline && !seen.has(inline)) { seen.add(inline); candidates.push({ url: inline, element, source: "background-inline", inline: true }); }
+            }
+        }
         // This is intentionally last: a resolver, lazy-load field or normal
         // HTTPS src is always more useful than Google's embedded result preview.
         if (!candidates.length && settings.allowEmbeddedPreview !== false && String(element.nodeName).toUpperCase() === "IMG") {
@@ -37946,6 +38093,10 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
 
     function requestImageWithGM(url, gmRequest, options) {
         const settings = options || {};
+        // K33: hotlink protection — refererMode "none" sends an empty Referer, "origin" the image host's own origin.
+        let requestHeaders = null;
+        if (settings.refererMode === "none") requestHeaders = { Referer: "" };
+        else if (settings.refererMode === "origin") { try { requestHeaders = { Referer: new URL(url).origin + "/" }; } catch (_) {} }
         const maxBytes = settings.maxBytes || MAX_IMAGE_BYTES;
         const timeout = settings.timeout || REQUEST_TIMEOUT_MS;
         const maxRedirects = Number.isInteger(settings.maxRedirects) ? settings.maxRedirects : 5;
@@ -37999,6 +38150,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                     url: requestUrl,
                     responseType: "blob",
                     anonymous: true,
+                    headers: requestHeaders || undefined,
                     // Do not let the privileged userscript fetch an unchecked redirect.
                     // Each Location is normalized (HTTPS + no private host) before its
                     // next request, which permits normal CDN migrations like Pixar → OpenUSD.
@@ -38062,8 +38214,21 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         const fetchImpl = settings.fetchImpl;
         const maxBytes = settings.maxBytes || MAX_IMAGE_BYTES;
         const timeout = settings.timeout || REQUEST_TIMEOUT_MS;
-        const safeUrl = typeof url === "string" && !/^data:/i.test(url) ? normalizeCandidateUrl(url, "https://www.google.com/") : null;
+        const isLocalFetch = typeof url === "string" && /^(?:blob:|data:image\/svg\+xml)/i.test(url);
+        const safeUrl = isLocalFetch ? url : typeof url === "string" && !/^data:/i.test(url) ? normalizeCandidateUrl(url, "https://www.google.com/") : null;
         if (!safeUrl || typeof fetchImpl !== "function") return requestImageWithGM(url, gmRequest, settings);
+        if (isLocalFetch) {
+            // blob:/data: never touch the network: a plain local fetch, no GM, no CORS ladder.
+            const localPromise = fetchImpl(safeUrl).then(async response => {
+                if (!response || !response.ok) throw new Error("Görsel okunamadı (" + (/^blob:/i.test(url) ? "blob" : "data") + ")");
+                const body = await response.blob();
+                if (!body || !body.size) throw new Error("Görsel yanıtı boş");
+                if (body.size > maxBytes) throw new Error("Görsel " + Math.round(maxBytes / 1024 / 1024) + " MB güvenlik sınırını aşıyor");
+                const mime = String(body.type || "").split(";", 1)[0].toLowerCase();
+                return { blob: body, finalUrl: /^blob:/i.test(url) ? "blob-image" : "data-image", mime };
+            }, () => { throw new Error("Görsel okunamadı — sayfa blob/data adresini artık vermiyor"); });
+            return { promise: localPromise, abort() {} };
+        }
         const controller = typeof AbortController === "function" ? new AbortController() : null;
         let handle = null;
         let aborted = false;
@@ -38077,10 +38242,38 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 if (!flowing) { flowing = true; if (typeof settings.onDownloading === "function") settings.onDownloading(); }
                 if (typeof settings.onProgress === "function") settings.onProgress(progress);
             } });
-            handle = requestImageWithGM(url, gmRequest, gmSettings);
             const wait = setTimeout(() => { if (!flowing && typeof settings.onPermissionWait === "function") settings.onPermissionWait(); }, settings.permissionWaitMs || 1500);
-            return handle.promise.then(r => { clearTimeout(wait); return r; }, e => { clearTimeout(wait); throw e; });
+            // K33: a 401/403 from the host is usually hotlink protection: retry once with an empty
+            // Referer, then once with the host's own origin as Referer, before giving up.
+            const attempt = mode => {
+                handle = requestImageWithGM(url, gmRequest, Object.assign({}, gmSettings, { refererMode: mode }));
+                return handle.promise;
+            };
+            const modes = [null, "none", "origin"];
+            const run = async index => {
+                try { return await attempt(modes[index]); }
+                catch (error) {
+                    if (aborted || index + 1 >= modes.length || !/HTTP 40[13]\b/.test(error && error.message || "")) throw error;
+                    return run(index + 1);
+                }
+            };
+            return run(0).then(r => { clearTimeout(wait); return r; }, e => { clearTimeout(wait); throw e; });
         };
+        const viaImageCanvas = () => new Promise((resolve, reject) => {
+            const image = new settings.Image();
+            image.crossOrigin = "anonymous";
+            image.referrerPolicy = "no-referrer";
+            image.onload = () => {
+                try {
+                    const canvas = settings.document.createElement("canvas");
+                    canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+                    canvas.getContext("2d").drawImage(image, 0, 0);
+                    canvas.toBlob(blob => blob && blob.size ? resolve({ blob, finalUrl: safeUrl }) : reject(new Error("canvas empty")), "image/png");
+                } catch (error) { reject(error); }
+            };
+            image.onerror = () => reject(new Error("img failed"));
+            image.src = safeUrl;
+        });
         const promise = (async () => {
             try {
                 timer = setTimeout(() => { if (controller) controller.abort(); }, timeout);
@@ -38098,7 +38291,12 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             } catch (error) {
                 if (aborted) throw new Error("Görsel indirme iptal edildi");
                 if (error && /güvenlik sınırını/.test(error.message || "")) throw error;
-                return viaGM();
+                try { return await viaGM(); }
+                catch (gmError) {
+                    if (aborted || !settings.Image || !settings.document) throw gmError;
+                    // Last resort: a no-referrer <img> + canvas (works for same-origin or CORS-enabled hosts only).
+                    try { return await viaImageCanvas(); } catch (_) { throw gmError; }
+                }
             } finally {
                 clearTimeout(timer);
             }
@@ -38929,6 +39127,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             timeout: deps.timeout || REQUEST_TIMEOUT_MS,
             onProgress,
             fetchImpl: deps.fetch || (windowLike && windowLike.fetch ? windowLike.fetch.bind(windowLike) : null),
+            Image: windowLike && windowLike.Image,
+            document: documentLike,
             permissionWaitMs: deps.permissionWaitMs || 1500,
             onPermissionWait: () => warnBridge("permission"),
             onDownloading: () => notify("Koppy: Görsel iniyor…", "progress"),
@@ -39438,6 +39638,17 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                     if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) image = possible;
                 }
             }
+            if (!image && documentLike && typeof documentLike.elementsFromPoint === "function" && Number.isFinite(event.clientX)) {
+                // K33: a transparent overlay (link/button/hover layer) sits above the image — look through it.
+                let stack = [];
+                try { stack = documentLike.elementsFromPoint(event.clientX, event.clientY) || []; } catch (_) {}
+                for (const node of stack.slice(0, 8)) {
+                    if (node.id === "koppy-copy-toast" || /^koppy-/.test(node.id || "")) continue;
+                    if (isCopySurface(node)) { image = node; break; }
+                    const shadowHit = node.shadowRoot && deepElementFromPoint(documentLike, event.clientX, event.clientY);
+                    if (shadowHit && isCopySurface(shadowHit)) { image = shadowHit; break; }
+                }
+            }
             return image || null;
         }
 
@@ -39480,10 +39691,12 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 if (state.cancelled) throw new Error("Görsel hazırlama iptal edildi");
                 try {
                     diagnostic("candidate_attempt", { candidateSource: candidate.source || "unknown", candidateKind: candidate.isThumbnailFallback ? "thumbnail" : "primary" });
-                    const request = requestImage(candidate.url, progress => {
-                        if (!progress || !progress.lengthComputable || !progress.total) return;
-                        fb.progress(state.element, Number(progress.loaded || 0) / Number(progress.total));
-                    });
+                    const request = typeof candidate.load === "function"
+                        ? { promise: candidate.load(), abort() {} }
+                        : requestImage(candidate.url, progress => {
+                            if (!progress || !progress.lengthComputable || !progress.total) return;
+                            fb.progress(state.element, Number(progress.loaded || 0) / Number(progress.total));
+                        });
                     state.activeRequest = request;
                     const downloaded = await request.promise;
                     state.activeRequest = null;

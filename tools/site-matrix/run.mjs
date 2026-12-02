@@ -93,6 +93,7 @@ for (const id of only) {
                 await page.waitForTimeout(250);
             }
             t.toasts = toasts;
+            t.diag = await page.evaluate(() => { const s = window.KoppyDiagnostics && window.KoppyDiagnostics.snapshot && window.KoppyDiagnostics.snapshot(); return s ? s.recent.filter(e => /candidate|copy_/.test(e.event)).slice(-4).map(e => e.event + ":" + (e.candidateSource || e.errorKind || "") + (e.width ? ":" + e.width + "x" + e.height : "")) : null; });
             const clip = await page.evaluate(async () => {
                 const items = await navigator.clipboard.read();
                 const out = { types: items.flatMap(i => i.types) };
