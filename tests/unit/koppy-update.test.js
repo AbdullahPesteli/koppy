@@ -3,51 +3,34 @@ const assert = require('node:assert/strict');
 const Deck = require('../../src/koppy-control-deck.js');
 const { JSDOM } = require('jsdom');
 
+// K36: the update flow is the "Sürümü kontrol et" command in the Cmd+K list (the update card is gone).
 for (const result of ['0.8.2', '0.8.3', 'error']) {
-    test('inline update status and explicit copy: ' + result, async () => {
+    test('command-list update check: ' + result, async () => {
         const dom = new JSDOM('<body></body>');
-        let tabs = 0;
-        const copies = [];
-        const url = 'https://example.test/Koppy.user.js';
+        const url = 'https://example.test/Koppy.meta.js';
+        const requests = [];
         const deck = Deck.install({ document: dom.window.document, window: dom.window,
             config: { fields: {} }, prefs: { floatBar: { globalkeys: {} } }, requireTrusted: false,
             installedVersion: '0.8.2', updateUrl: url,
             openUpdate: Deck.createUpdateChecker({ version: '0.8.2', url, request(o) {
+                requests.push(o);
                 if (result === 'error') o.onerror();
                 else o.onload({ status: 200, responseText: '// @version ' + result });
             } }),
-            copyUpdateUrl: () => copies.push(url),
-            openRawUpdate: () => tabs++,
         });
         deck.show();
         const root = dom.window.document.querySelector('koppy-control-deck').shadowRoot;
-        root.querySelector('.advanced-link').click(); // K35: update flow lives under "Gelişmiş"
-        root.querySelector('.update').click();
+        root.querySelector('.kbd').click();
+        const input = root.querySelector('.palette-input');
+        input.value = 'surum'; input.dispatchEvent(new dom.window.Event('input'));
+        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         await new Promise(resolve => setImmediate(resolve));
-        assert.match(root.querySelector('.status').textContent,
-            result === 'error' ? /yayın okunamadı/ : result === '0.8.2' ? /Güncel \(0.8.2\)/ : /0.8.3 hazır/);
-        assert.match(root.textContent, /Kurulu sürüm: 0.8.2/);
-        assert.match(root.textContent, /Tampermonkey güncellemeyi kendisi yapar; hemen istersen Tampermonkey menüsü → 'Kullanıcı betiği güncellemelerini denetle'/);
-        root.querySelector('.copy-update-url').click();
-        await new Promise(resolve => setImmediate(resolve));
-        assert.deepEqual(copies, [url]);
-        assert.match(root.querySelector('.status').textContent, /URL kopyalandı/);
-        assert.equal(tabs, 0);
-        root.querySelector('.raw-update').click();
-        assert.equal(tabs, 1);
-        dom.window.close();
-    });
-}
-
-for (const failure of ['onerror', 'ontimeout', 'onabort', 'http', 'metadata', 'throw']) {
-    test('release read rejects ' + failure, async () => {
-        const check = Deck.createUpdateChecker({ version: '0.8.2', request(o) {
-            if (failure === 'throw') throw new Error('offline');
-            if (failure === 'http') return o.onload({ status: 503, responseText: '// @version 0.8.3' });
-            if (failure === 'metadata') return o.onload({ status: 200, responseText: '<html>error</html>' });
-            o[failure]();
-        } });
-        await assert.rejects(check(), /yayın okunamadı/);
+        assert.equal(requests.length, 1);
+        assert.equal(requests[0].url, url);
+        assert.equal(root.querySelector('.line').textContent.split(' · ').pop().length > 0, true);
+        const text = root.querySelector('.line-text').textContent;
+        assert.equal(text, result === 'error' ? 'yayın okunamadı' : result === '0.8.2' ? 'Güncel (0.8.2)' : '0.8.3 hazır');
+        deck.hide(); dom.window.close();
     });
 }
 

@@ -292,9 +292,15 @@
                             const code = Number(r && r.status);
                             if (code === 401) return finish({ state: "key-stale", count: null, text });
                             if (code !== 200) return finish({ state: "closed", count: null, text: "HTTP " + code });
-                            let count = null;
-                            try { const body = JSON.parse(r.responseText); if (Number.isInteger(body.count)) count = body.count; } catch (_) { /* old bridge */ }
-                            finish({ state: "connected", count, text });
+                            let count = null; let bytes = 0; let items = null;
+                            try {
+                                const body = JSON.parse(r.responseText);
+                                if (Number.isInteger(body.count)) count = body.count;
+                                if (Number.isFinite(body.bytes)) bytes = body.bytes;
+                                // K36: the strip shows these; only id/name/bytes/addedAt are kept (no paths in the UI state).
+                                if (Array.isArray(body.items)) items = body.items.filter(it => it && /^[0-9a-f]{16}$/.test(String(it.id))).map(it => ({ id: String(it.id), name: String(it.name || ""), bytes: Number(it.bytes) || 0, addedAt: Number(it.addedAt) || 0 }));
+                            } catch (_) { /* old bridge */ }
+                            finish({ state: "connected", count, bytes, items, text });
                         },
                         onerror() { finish({ state: "closed", count: null, text }); },
                         ontimeout() { finish({ state: "closed", count: null, text }); },
@@ -302,6 +308,29 @@
                 } catch (_) { finish({ state: "closed", count: null, text }); }
             });
         }
+
+        // K36: authenticated, side-effect-free reads/writes on the existing /v1/stack endpoints (no new protocol).
+        async function stackCall(method, route, body, wantBlob) {
+            const token = await readToken();
+            if (!token || typeof http !== "function") throw error("köprü anahtarı yok", "bridge-token-missing");
+            return new Promise((resolve, reject) => {
+                try {
+                    http({ method, url: bridgeUrl + route, anonymous: true, timeout: 8000, data: body, responseType: wantBlob ? "blob" : undefined,
+                        headers: Object.assign({ "X-Koppy-Token": token }, body ? { "Content-Type": "application/json" } : {}),
+                        onload(r) {
+                            const code = Number(r && r.status);
+                            if (code !== 200) return reject(error("HTTP " + code, "bridge-http-" + code));
+                            resolve(wantBlob ? r.response : r);
+                        },
+                        onerror() { reject(error("köprü kapalı", "bridge-not-installed")); },
+                        ontimeout() { reject(error("zaman aşımı", "bridge-http-timeout")); },
+                        onabort() { reject(error("iptal", "bridge-http-aborted")); } });
+                } catch (_) { reject(error("istek başlatılamadı", "bridge-http-unavailable")); }
+            });
+        }
+        const stackFile = id => stackCall("GET", "/v1/stack/file/" + encodeURIComponent(id), null, true);
+        const stackRemove = id => stackCall("POST", "/v1/stack/remove", JSON.stringify({ id }));
+        const stackClear = () => stackCall("POST", "/v1/stack/clear", "{}");
 
         async function setToken(value) {
             const token = String(value || "").trim();
@@ -346,7 +375,7 @@
             });
         }
 
-        const api = { writeImages, validateItems, dispose, status, details, testConnection, stackStatus, setToken, SCRIPT_VERSION };
+        const api = { writeImages, validateItems, dispose, status, details, testConnection, stackStatus, stackFile, stackRemove, stackClear, setToken, SCRIPT_VERSION };
         // Lets the settings panel (a separate module) reach the live instance without
         // build wiring. Only status()/setToken() are used there; the token is never readable.
         if (settings.publish !== false && typeof globalThis !== "undefined") globalThis.KoppyBridgeInstance = api;

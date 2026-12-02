@@ -1,3 +1,5 @@
+// K36: the old tabbed control centre is gone. These tests drive the new surface: bundle strip, status line,
+// two switches, Cmd+K command list.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
@@ -13,117 +15,216 @@ function setPath(target, path, value) {
 
 function makeConfig(prefs) {
     const names = [
-        "floatBar.position", "floatBar.previewMaxSizeW", "floatBar.previewMaxSizeH",
         "floatBar.globalkeys.ctrl", "floatBar.globalkeys.alt", "floatBar.globalkeys.shift", "floatBar.globalkeys.command",
-        "floatBar.globalkeys.previewFollowMouse", "floatBar.globalkeys.closeAfterPreview",
-        "floatBar.showDelay", "floatBar.hideDelay", "floatBar.stayOut",
     ];
     const fields = Object.fromEntries(names.map(name => [name, { value: null }]));
     return {
-        fields,
-        isOpen: false,
-        saves: 0,
+        fields, isOpen: false, saves: 0,
         set(name, value) { fields[name].value = value; },
-        save() {
-            this.saves += 1;
-            Object.entries(fields).forEach(([name, field]) => {
-                if (field.value !== null) setPath(prefs, name, field.value);
-            });
-            return true;
-        },
+        save() { this.saves += 1; Object.entries(fields).forEach(([name, field]) => { if (field.value !== null) setPath(prefs, name, field.value); }); return true; },
     };
 }
 
-test("live control deck keeps a single modifier and persists choices immediately", () => {
+function setup(extra) {
     const dom = new JSDOM("<!doctype html><html><body></body></html>");
-    const prefs = {
-        floatBar: {
-            position: "top right",
-            previewMaxSizeW: 0,
-            previewMaxSizeH: 0,
-            showDelay: 100, hideDelay: 566, stayOut: false,
-            globalkeys: { ctrl: true, alt: false, shift: false, command: false, previewFollowMouse: true, closeAfterPreview: true },
-        },
-    };
+    const prefs = { floatBar: { globalkeys: { ctrl: false, alt: false, shift: false, command: true } } };
     const config = makeConfig(prefs);
-    let repositioned = 0;
-    const deck = Deck.install({
-        document: dom.window.document,
-        window: dom.window,
-        config,
-        prefs,
-        requireTrusted: false,
-        getFloatBar: () => ({ shown: true, data: {}, setPosition() { repositioned += 1; } }),
-    });
-
-    assert.equal(deck.show(), true);
-    const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
-    root.querySelector(".advanced-link").click(); // K35: old surface lives under "Gelişmiş"
-    assert.ok(root.querySelector(".panel.open"));
-
-    root.querySelector('button[aria-label="Command ile önizleme"]').click();
-    assert.equal(prefs.floatBar.globalkeys.command, true);
-    assert.equal(prefs.floatBar.globalkeys.ctrl, false);
-    assert.equal(config.saves, 1);
-
-    const position = root.querySelector(".position-select");
-    position.value = "bottom left";
-    position.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-    assert.equal(prefs.floatBar.position, "bottom left");
-    assert.equal(repositioned, 1);
-
-    root.querySelectorAll(".text-button")[1].click();
-    assert.equal(prefs.floatBar.previewMaxSizeW, 720);
-    assert.equal(prefs.floatBar.previewMaxSizeH, 540);
-    assert.equal(config.saves, 3);
-});
-
-test("live control deck exposes and clears Recent Copies without using preferences", () => {
-    const dom = new JSDOM("<!doctype html><html><body></body></html>");
-    const prefs = { floatBar: { position: "top right", previewMaxSizeW: 0, previewMaxSizeH: 0, globalkeys: { ctrl: false, alt: false, shift: false, command: true } } };
-    const config = makeConfig(prefs);
-    let stack = { enabled: false, count: 0, bytes: 0, ready: false, accepted: false, maxItems: 10, maxBytes: 150 * 1024 * 1024 };
-    let listener;
-    const deck = Deck.install({
-        document: dom.window.document,
-        window: dom.window,
-        config,
-        prefs,
-        requireTrusted: false,
-        getStackState: () => stack,
-        acceptRecentCopies() {
-            stack = Object.assign({}, stack, { accepted: true });
-            listener(stack);
-            return stack;
-        },
-        clearStack() {
-            stack = Object.assign({}, stack, { count: 0, bytes: 0 });
-            listener(stack);
-            return stack;
-        },
-        onStackChange(next) { listener = next; },
-    });
-
+    const deck = Deck.install(Object.assign({ document: dom.window.document, window: dom.window, config, prefs, requireTrusted: false, installedVersion: "0.9.0" }, extra || {}));
     deck.show();
     const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
-    root.querySelector(".advanced-link").click(); // K35: old surface lives under "Gelişmiş"
-    assert.equal(root.querySelector(".recent-copies"), null);
-    assert.equal(config.saves, 0);
+    return { dom, prefs, config, deck, root, done: () => { deck.hide(); dom.window.close(); } };
+}
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const key = (dom, target, k, extra) => target.dispatchEvent(new dom.window.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, extra || {})));
+const blob = (n = 4) => new Blob([new Uint8Array(n)], { type: "image/png" });
 
-    stack = Object.assign({}, stack, { count: 2, bytes: 5 * 1024 * 1024, ready: true });
-    listener(stack);
-    assert.equal(root.querySelector(".recent-copies").textContent, "Son 2");
-    root.querySelector(".recent-copies").click();
-    assert.equal(stack.accepted, true);
-    root.querySelector(".stack-clear").click();
-    assert.equal(stack.count, 0);
-    assert.equal(stack.bytes, 0);
-    assert.equal(root.querySelector(".stack-clear"), null);
+test("no tabs, no settings form, no cards: the old control centre is gone", () => {
+    const t = setup();
+    for (const gone of [".tab", ".tabs", ".card", ".advanced-link", ".full-settings", ".update", ".segmented", ".position-select", ".recent-copies", ".pin"]) assert.equal(t.root.querySelector(gone), null, gone);
+    assert.equal(typeof Deck.SIZES, "undefined");
+    assert.equal(t.root.querySelectorAll('[role="switch"]').length, 2);
+    t.done();
 });
 
-test("live control deck defers to the secure full settings dialog when it is already open", () => {
+test("empty bundle is honest: 'Henüz kopya yok', no tiles, no Temizle", () => {
+    const t = setup({ getStackItems: () => [] });
+    assert.match(t.root.querySelector(".empty").textContent, /Henüz kopya yok/);
+    assert.equal(t.root.querySelectorAll(".tile").length, 0);
+    assert.equal(t.root.querySelector(".link"), null);
+    t.done();
+});
+
+test("strip shows the real local bundle: 3-column 56px tiles, summary line, one × per tile, Temizle clears", () => {
+    let items = [1, 2, 3].map(i => ({ key: "k" + i, name: "a" + i + ".png", bytes: 800 * 1024, blob: blob() }));
+    let listener;
+    const t = setup({
+        getStackItems: () => items,
+        removeStackItem: match => { items = items.filter(item => item.key !== match.key); listener({ count: items.length }); return { count: items.length }; },
+        clearStack: () => { items = []; listener({ count: 0 }); return { count: 0 }; },
+        onStackChange: fn => { listener = fn; },
+    });
+    assert.equal(t.root.querySelectorAll(".tile").length, 3);
+    assert.equal(t.root.querySelectorAll(".tile .remove").length, 3);
+    assert.equal(t.root.querySelector(".summary").textContent, "3 görsel · 2,3 MB");
+    assert.match(t.root.querySelector("style").textContent, /grid-template-columns: repeat\(3, 56px\); gap: 6px/);
+    assert.ok([...t.root.querySelectorAll(".thumb")].every(img => img.draggable === true));
+    t.root.querySelectorAll(".remove")[1].click();
+    assert.equal(t.root.querySelectorAll(".tile").length, 2);
+    assert.equal(t.root.querySelector(".summary").textContent, "2 görsel · 1,6 MB");
+    t.root.querySelector(".link").click();
+    assert.equal(items.length, 0);
+    assert.match(t.root.querySelector(".empty").textContent, /Henüz kopya yok/);
+    t.done();
+});
+
+test("bridge bundle (/v1/stack items) drives the strip; the tile file comes from the bridge, × removes on the bridge", async () => {
+    const ids = ["0123456789abcdef", "fedcba9876543210"];
+    const removed = []; const fetched = [];
+    const t = setup({
+        getBridgeStatus: async () => ({ state: "connected", count: 2, bytes: 3000, text: "", items: ids.map(id => ({ id, name: id + ".png", bytes: 1500, addedAt: 1 })) }),
+        getBridgeFile: async id => { fetched.push(id); return blob(); },
+        removeBridgeItem: async id => { removed.push(id); },
+    });
+    await tick(); await tick();
+    assert.equal(t.root.querySelectorAll(".tile").length, 2);
+    assert.deepEqual(fetched.sort(), ids.slice().sort());
+    t.root.querySelectorAll(".remove")[0].click();
+    await tick();
+    assert.deepEqual(removed, [ids[0]]);
+    t.done();
+});
+
+test("status line: one line; bridge closed turns it red with a single action that reconnects", async () => {
+    let state = "closed"; let calls = 0;
+    const t = setup({ getBridgeStatus: async () => { calls += 1; return { state, count: null, text: "bağlantı reddedildi" }; }, getLastCopyAt: () => Date.now() - 2200, getLatestVersion: async () => "0.9.0" });
+    await tick(); await tick();
+    const line = t.root.querySelector(".line");
+    assert.equal(line.tagName, "BUTTON");
+    assert.ok(line.classList.contains("problem"));
+    assert.match(line.textContent, /Köprü Kapalı · Son kopya 2 sn/);
+    assert.equal(line.querySelector(".line-action").textContent, "Yeniden bağlan");
+    state = "connected";
+    line.click();
+    await tick(); await tick(); await tick();
+    assert.ok(calls >= 2);
+    const next = t.root.querySelector(".line");
+    assert.ok(!next.classList.contains("problem"));
+    t.done();
+});
+
+test("status line (healthy) reads 'Köprü Bağlı · Son kopya 2 sn · 0.9.0 güncel' and is not a button", async () => {
+    const t = setup({ getBridgeStatus: async () => ({ state: "connected", count: 0, items: [], text: "" }), getLastCopyAt: () => Date.now() - 2100, getLatestVersion: async () => "0.9.0" });
+    await tick(); await tick(); await tick();
+    const line = t.root.querySelector(".line");
+    assert.equal(line.tagName, "DIV");
+    assert.equal(line.textContent, "Köprü Bağlı · Son kopya 2 sn · 0.9.0 güncel");
+    t.done();
+});
+
+test("two switches write the real settings; the stack-on-copy switch is stored via the integration", () => {
+    let stored = true;
+    const t = setup({ getStackOnCopy: () => stored, setStackOnCopy: value => { stored = value; } });
+    const [preview, stack] = t.root.querySelectorAll('[role="switch"]');
+    assert.equal(preview.getAttribute("aria-checked"), "true");
+    assert.equal(t.root.querySelector(".row-label").textContent, "Önizleme ⌘ basılı");
+    preview.click();
+    assert.equal(t.prefs.floatBar.globalkeys.command, false);
+    assert.equal(t.root.querySelector('[role="switch"]').getAttribute("aria-checked"), "false");
+    t.root.querySelector('[role="switch"]').click();
+    assert.equal(t.prefs.floatBar.globalkeys.command, true);
+    assert.equal(t.config.saves, 2);
+    assert.equal(stack.getAttribute("aria-checked"), "true");
+    assert.equal(t.root.querySelectorAll(".row-label")[1].textContent, "Kopyalarken demete ekle");
+    t.root.querySelectorAll('[role="switch"]')[1].click();
+    assert.equal(stored, false);
+    assert.equal(t.root.querySelectorAll('[role="switch"]')[1].getAttribute("aria-checked"), "false");
+    t.done();
+});
+
+test("Cmd+K opens the command list; 'koppy' lists the four commands; arrows/Enter/Esc work; focus returns", async () => {
+    const calls = [];
+    const t = setup({
+        openUpdate: () => { calls.push("update"); return Promise.resolve("Güncel (0.9.0)"); },
+        openFullSettings: () => calls.push("settings"),
+        getStackItems: () => [{ key: "k1", name: "a.png", bytes: 5, blob: blob() }],
+        clearStack: () => { calls.push("clear"); return { count: 0 }; },
+        getBridgeStatus: async () => ({ state: "connected", count: 0, items: [], text: "" }),
+    });
+    const doc = t.dom.window.document;
+    const palette = t.root.querySelector(".palette");
+    assert.equal(palette.hidden, true);
+    key(t.dom, doc.body, "k", { metaKey: true });
+    assert.equal(palette.hidden, false);
+    const input = t.root.querySelector(".palette-input");
+    assert.equal(t.root.activeElement, input);
+    input.value = "Koppy"; input.dispatchEvent(new t.dom.window.Event("input"));
+    const labels = () => [...t.root.querySelectorAll('[role="option"]')].map(n => n.querySelector(".cmd-label").textContent);
+    assert.deepEqual(labels(), ["Demeti temizle", "Köprüyü test et", "Sürümü kontrol et", "Tüm ayarlar"]);
+    assert.equal(input.getAttribute("role"), "combobox");
+    assert.equal(t.root.querySelector('[role="listbox"]').getAttribute("aria-label"), "Komutlar");
+    const selected = () => [...t.root.querySelectorAll('[role="option"]')].findIndex(n => n.getAttribute("aria-selected") === "true");
+    assert.equal(selected(), 0);
+    key(t.dom, input, "ArrowDown"); key(t.dom, input, "ArrowDown");
+    assert.equal(selected(), 2);
+    assert.equal(input.getAttribute("aria-activedescendant"), "cmd-update");
+    key(t.dom, input, "ArrowUp");
+    key(t.dom, input, "ArrowUp");
+    key(t.dom, input, "ArrowUp"); // wraps to the last
+    assert.equal(selected(), 3);
+    key(t.dom, input, "Enter");
+    assert.deepEqual(calls, ["settings"]);
+    // Esc closes the list but not the panel, and focus goes back to the Cmd+K button (no trap)
+    t.deck.show();
+    key(t.dom, doc.body, "k", { metaKey: true });
+    key(t.dom, t.root.querySelector(".palette-input"), "Escape");
+    assert.equal(palette.hidden, true);
+    assert.ok(t.root.querySelector(".panel.open"));
+    assert.equal(t.root.activeElement && t.root.activeElement.dataset.focusKey, "palette");
+    // filter + Enter: "sürüm" -> Sürümü kontrol et
+    key(t.dom, doc.body, "k", { metaKey: true });
+    const input2 = t.root.querySelector(".palette-input");
+    input2.value = "surum"; input2.dispatchEvent(new t.dom.window.Event("input"));
+    assert.deepEqual(labels(), ["Sürümü kontrol et"]);
+    key(t.dom, input2, "Enter");
+    await tick();
+    assert.deepEqual(calls, ["settings", "update"]);
+    // Esc with the list closed closes the panel
+    key(t.dom, doc.body, "Escape");
+    assert.ok(!t.root.querySelector(".panel.open"));
+    t.done();
+});
+
+test("Demeti temizle from the command list clears the bundle", () => {
+    let items = [{ key: "k1", name: "a.png", bytes: 5, blob: blob() }]; let listener; let clears = 0;
+    const t = setup({ getStackItems: () => items, clearStack: () => { clears += 1; items = []; listener({ count: 0 }); return { count: 0 }; }, onStackChange: fn => { listener = fn; } });
+    t.root.querySelector(".kbd").click();
+    const input = t.root.querySelector(".palette-input");
+    key(t.dom, input, "Enter");
+    assert.equal(clears, 1);
+    assert.match(t.root.querySelector(".empty").textContent, /Henüz kopya yok/);
+    t.done();
+});
+
+test("page-script (untrusted) events cannot flip switches or run commands", () => {
     const dom = new JSDOM("<!doctype html><html><body></body></html>");
-    const prefs = { floatBar: { position: "top right", previewMaxSizeW: 0, previewMaxSizeH: 0, globalkeys: { ctrl: false, alt: false, shift: false, command: true } } };
+    const prefs = { floatBar: { globalkeys: { ctrl: true, alt: false, shift: false, command: false } } };
+    const config = makeConfig(prefs);
+    let cleared = 0;
+    const deck = Deck.install({ document: dom.window.document, window: dom.window, config, prefs, clearStack() { cleared += 1; return { count: 0 }; }, getStackItems: () => [{ key: "k", name: "a.png", bytes: 1, blob: blob() }] });
+    deck.show();
+    const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
+    root.querySelector('[role="switch"]').click();
+    root.querySelector(".link").click();
+    key({ window: dom.window }, dom.window.document.body, "k", { metaKey: true });
+    assert.equal(config.saves, 0);
+    assert.equal(cleared, 0);
+    assert.equal(root.querySelector(".palette").hidden, true);
+    deck.hide(); dom.window.close();
+});
+
+test("an open full-settings dialog is not covered: show() defers to it", () => {
+    const dom = new JSDOM("<!doctype html><html><body></body></html>");
+    const prefs = { floatBar: { globalkeys: { command: true } } };
     const config = makeConfig(prefs);
     config.isOpen = true;
     let fullSettings = 0;
@@ -131,59 +232,13 @@ test("live control deck defers to the secure full settings dialog when it is alr
     assert.equal(deck.show(), false);
     assert.equal(fullSettings, 1);
     assert.equal(dom.window.document.querySelector("koppy-control-deck"), null);
+    dom.window.close();
 });
 
-test("live control deck exposes the update flow only when an updater is provided", async () => {
-    const dom = new JSDOM("<!doctype html><html><body></body></html>");
-    const prefs = { floatBar: { position: "top right", previewMaxSizeW: 0, previewMaxSizeH: 0, globalkeys: { ctrl: false, alt: false, shift: false, command: true } } };
-    const config = makeConfig(prefs);
-    let updates = 0;
-    const deck = Deck.install({
-        document: dom.window.document,
-        window: dom.window,
-        config,
-        prefs,
-        requireTrusted: false,
-        openUpdate() { updates += 1; return Promise.resolve("Güncel (0.8.2)"); },
-    });
-    deck.show();
-    const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
-    root.querySelector(".advanced-link").click(); // K35: old surface lives under "Gelişmiş"
-    root.querySelector(".update").click();
-    assert.equal(updates, 1);
-    await new Promise(resolve => setImmediate(resolve));
-    assert.match(root.querySelector(".status").textContent, /Güncel/);
-});
-
-test("a pinned live control deck stays open during page interaction and can be released", () => {
-    const dom = new JSDOM("<!doctype html><html><body></body></html>");
-    const prefs = { floatBar: { position: "top right", previewMaxSizeW: 0, previewMaxSizeH: 0, globalkeys: { ctrl: false, alt: false, shift: false, command: true } } };
-    const config = makeConfig(prefs);
-    const deck = Deck.install({ document: dom.window.document, window: dom.window, config, prefs, requireTrusted: false });
-    deck.show();
-    const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
-    root.querySelector(".advanced-link").click(); // K35: old surface lives under "Gelişmiş"
-    root.querySelector(".pin").click();
-    assert.equal(root.querySelector(".pin").getAttribute("aria-pressed"), "true");
-    dom.window.document.body.dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true }));
-    assert.ok(root.querySelector(".panel.open"));
-    root.querySelector(".pin").click();
-    dom.window.document.body.dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true }));
-    assert.ok(!root.querySelector(".panel.open"));
-});
-
-test("page-script clicks cannot change live control values", () => {
-    const dom = new JSDOM("<!doctype html><html><body></body></html>");
-    const prefs = { floatBar: { position: "top right", previewMaxSizeW: 0, previewMaxSizeH: 0, globalkeys: { ctrl: true, alt: false, shift: false, command: false } } };
-    const config = makeConfig(prefs);
-    let updates = 0;
-    const deck = Deck.install({ document: dom.window.document, window: dom.window, config, prefs, initialView: "advanced", openUpdate() { updates += 1; } });
-    deck.show();
-    const root = dom.window.document.querySelector("koppy-control-deck").shadowRoot;
-    root.querySelector('button[aria-label="Command ile önizleme"]').click();
-    assert.equal(config.saves, 0);
-    assert.equal(prefs.floatBar.globalkeys.ctrl, true);
-    assert.equal(prefs.floatBar.globalkeys.command, false);
-    root.querySelector(".update").click();
-    assert.equal(updates, 0);
+test("every interactive element has an accessible name", () => {
+    const t = setup({ getStackItems: () => [{ key: "k", name: "a.png", bytes: 1, blob: blob() }] });
+    t.root.querySelector(".kbd").click();
+    const unnamed = [...t.root.querySelectorAll("button, input, [role=switch], [role=option]")].filter(n => !(n.getAttribute("aria-label") || n.getAttribute("aria-labelledby") || n.textContent.trim()));
+    assert.equal(unnamed.length, 0);
+    t.done();
 });

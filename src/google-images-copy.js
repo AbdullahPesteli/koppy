@@ -1532,6 +1532,8 @@
             permissionWaitMs: deps.permissionWaitMs, onPermissionWait: () => warnBridge("permission"),
         });
         let pushSeq = 0;
+        let itemSeq = 0;
+        const stackOnCopy = () => typeof deps.isStackOnCopy === "function" ? deps.isStackOnCopy() !== false : true; // K36 switch
         let lastCopyAt = 0; // K35: ms timestamp of the last successful Cmd+C (panel "Son kopya")
         // FIX-K32: one quiet notice per failure class per page session; a successful push resets.
         const BRIDGE_WARNINGS = {
@@ -1585,7 +1587,7 @@
                 const merged = [];
                 saved.concat(live).forEach(item => {
                     if (!item || !item.blob || merged.some(known => known.fingerprint === item.fingerprint)) return;
-                    merged.push({ blob: item.blob, bytes: item.bytes, width: item.width, height: item.height, source: item.source, fingerprint: item.fingerprint, isThumbnailFallback: Boolean(item.isThumbnailFallback) });
+                    merged.push({ key: item.key || "r" + merged.length + "-" + item.bytes, name: item.name, blob: item.blob, bytes: item.bytes, width: item.width, height: item.height, source: item.source, fingerprint: item.fingerprint, isThumbnailFallback: Boolean(item.isThumbnailFallback) });
                 });
                 while (merged.length > MAX_STACK_ITEMS) merged.shift();
                 stack.items = merged;
@@ -1639,6 +1641,25 @@
             return emitStackChange();
         }
 
+        // K36: the strip's × removes one item from this page's bundle (the bridge copy is removed by the deck).
+        function removeStackItem(match) {
+            const m = match || {};
+            const index = stack.items.findIndex(item => (m.key && item.key === m.key) || (m.name && item.name === m.name));
+            if (index === -1) return stackState();
+            snapshotForUndo();
+            const [gone] = stack.items.splice(index, 1);
+            stack.bytes = Math.max(0, stack.bytes - (Number(gone && gone.bytes) || 0));
+            stack.accepted = false;
+            stack.delivering = false;
+            diagnostic("stack_item_removed", { imageCount: stack.items.length, totalBytes: stack.bytes });
+            persistStack();
+            return emitStackChange();
+        }
+
+        function getStackItems() {
+            return stack.items.map(item => ({ key: item.key, name: item.name, bytes: item.bytes, blob: item.blob }));
+        }
+
         function addToStack(prepared) {
             const blob = prepared && prepared.blob;
             const bytes = Math.max(0, Number(blob && blob.size) || 0);
@@ -1663,7 +1684,10 @@
             }
             // Eviction is never silent: one line says so, and ⌘Z restores.
             undoSnapshot = evicted ? before : null;
+            itemSeq += 1;
             stack.items.push({
+                key: "i" + Date.now().toString(36) + "-" + itemSeq,
+                name: "koppy-" + Date.now().toString(36) + "-" + itemSeq + ".png",
                 blob,
                 bytes,
                 width: prepared.width,
@@ -1683,11 +1707,11 @@
         function blobOf(prepared) { return prepared && prepared.blob; }
 
         // Fire-and-forget: the copy flow never awaits the bridge.
-        function mirrorToBridge(blob, stacked) {
+        function mirrorToBridge(blob, stacked, name) {
             if (typeof stackPush !== "function" || !blob) return;
             pushSeq += 1;
             let outcome;
-            try { outcome = Promise.resolve(stackPush(blob, "koppy-" + Date.now().toString(36) + "-" + pushSeq + ".png")); }
+            try { outcome = Promise.resolve(stackPush(blob, name || "koppy-" + Date.now().toString(36) + "-" + pushSeq + ".png")); }
             catch (_) { outcome = Promise.reject({ errorKind: "unknown" }); }
             outcome.then(result => {
                 if (result && result.skipped === "no-token") { warnBridge("no-token"); return; }
@@ -2146,9 +2170,9 @@
                     new ClipboardItemCtor({ "image/png": clipboardBlobPromise }),
                 ]));
                 const [prepared] = await Promise.all([preparedPromise, writePromise]);
-                const stacked = addToStack(prepared);
+                const stacked = stackOnCopy() ? addToStack(prepared) : { added: false, off: true, state: stackState() };
                 lastCopyAt = Date.now();
-                if (stacked.added) mirrorToBridge(blobOf(prepared), stacked);
+                if (stacked.added) mirrorToBridge(blobOf(prepared), stacked, stack.items[stack.items.length - 1].name);
                 // Normal Cmd+C remains visually and behaviorally a normal copy.
                 // The only passive affordance is the calm two-or-more Copies badge.
                 feedback.complete(copyState.element, prepared.width, prepared.height, prepared.isThumbnailFallback, null);
@@ -2263,6 +2287,8 @@
             refreshRoute,
             getState() { return current; },
             getStackState: stackState,
+            getStackItems,
+            removeStackItem,
             getLastCopyAt() { return lastCopyAt; },
             clearStack,
             undoStack,
