@@ -3,42 +3,32 @@ const assert = require('node:assert/strict');
 const Deck = require('../../src/koppy-control-deck.js');
 const { JSDOM } = require('jsdom');
 
-// K36: the update flow is the "Sürümü kontrol et" command in the Cmd+K list (the update card is gone).
+// K41: release status is read in the background; Cmd+K only explains Tampermonkey timing.
 for (const result of ['0.8.2', '0.8.3', 'error']) {
-    test('command-list update check: ' + result, async () => {
+    test('background release check status: ' + result, async () => {
         const dom = new JSDOM('<body></body>');
         const url = 'https://example.test/Koppy.meta.js';
-        const requests = [];
         const deck = Deck.install({ document: dom.window.document, window: dom.window,
             config: { fields: {} }, prefs: { floatBar: { globalkeys: {} } }, requireTrusted: false,
-            installedVersion: '0.8.2', updateUrl: url,
-            openUpdate: Deck.createUpdateChecker({ version: '0.8.2', url, request(o) {
-                requests.push(o);
-                if (result === 'error') o.onerror();
-                else o.onload({ status: 200, responseText: '// @version ' + result });
-            } }),
+            bridgeState: 'connected', installedVersion: '0.8.2',
+            getLatestVersion: () => result === 'error' ? Promise.reject(new Error('offline')) : Promise.resolve(result),
+            downloadUrl: 'https://example.test/Koppy.user.js', openDownload() {},
         });
         deck.show();
         const root = dom.window.document.querySelector('koppy-control-deck').shadowRoot;
-        root.querySelector('.kbd').click();
-        const input = root.querySelector('.palette-input');
-        input.value = 'surum'; input.dispatchEvent(new dom.window.Event('input'));
-        input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-        await new Promise(resolve => setImmediate(resolve));
-        assert.equal(requests.length, 1);
-        assert.equal(requests[0].url, url);
-        assert.equal(root.querySelector('.line').textContent.split(' · ').pop().length > 0, true);
+        for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
         const text = root.querySelector('.line-text').textContent;
-        assert.equal(text, result === 'error' ? 'yayın okunamadı' : result === '0.8.2' ? 'Güncel (0.8.2)' : '0.8.3 hazır');
+        assert.match(text, result === 'error' ? /güncelleme denetlenemedi/ : result === '0.8.2' ? /güncel/ : /kendiliğinden kurulacak/);
         deck.hide(); dom.window.close();
     });
 }
 
-test('built updater uses GM version and GET checker, not tab navigation', () => {
+test('built updater uses GM version and opens the configured @downloadURL in a new tab', () => {
     const source = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../../dist/Koppy.user.js'), 'utf8');
     assert.match(source, /const koppyOpenUpdate = globalThis.KoppyControlDeck.createUpdateChecker/);
     assert.match(source, /installedVersion: GM_info.script.version/);
-    assert.match(source, /copyUpdateUrl: \(\) => _GM_setClipboard/);
+    assert.match(source, /downloadUrl: "https:\/\/raw\.githubusercontent\.com\/AbdullahPesteli\/koppy\/release\/dist\/Koppy\.user\.js"/);
+    assert.match(source, /openDownload: url => _GM_openInTab\(url, \{active:true\}\)/);
 });
 
 test('newer release is compared numerically', async () => {
@@ -94,7 +84,7 @@ test('K30 committed dist header equals dist/Koppy.meta.js; updateURL=meta, downl
     assert.match(meta, new RegExp('^// @version\\s+' + require('../../package.json').version.replace(/\./g, '\\.') + '$', 'm'));
 });
 
-test('K30 @grant/@connect lists are identical to origin/release (silent update must not re-prompt)', t => {
+test('@grant/@connect lists are identical to origin/release (silent update must not re-prompt)', t => {
     let released;
     try { released = execFileSync('git', ['show', 'origin/release:dist/Koppy.user.js'], { cwd: root, maxBuffer: 64e6 }).toString(); }
     catch (_) { t.skip('origin/release not available'); return; }

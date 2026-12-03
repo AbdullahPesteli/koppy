@@ -112,12 +112,12 @@ test("status line: one line; bridge closed turns it red with a single action tha
     t.done();
 });
 
-test("status line (healthy) reads 'Köprü Bağlı · Son kopya 2 sn · 0.9.0 güncel' and is not a button", async () => {
+test("status line (healthy) reads 'Köprü Bağlı · Son kopya 2 sn · güncel' and is not a button", async () => {
     const t = setup({ getBridgeStatus: async () => ({ state: "connected", count: 0, items: [], text: "" }), getLastCopyAt: () => Date.now() - 2100, getLatestVersion: async () => "0.9.0" });
     await tick(); await tick(); await tick();
     const line = t.root.querySelector(".line");
     assert.equal(line.tagName, "DIV");
-    assert.equal(line.textContent, "Köprü Bağlı · Son kopya 2 sn · 0.9.0 güncel");
+    assert.equal(line.textContent, "Köprü Bağlı · Son kopya 2 sn · güncel");
     t.done();
 });
 
@@ -159,7 +159,7 @@ test("Cmd+K opens the command list; 'koppy' lists the four commands; arrows/Ente
     assert.equal(t.root.activeElement, input);
     input.value = "Koppy"; input.dispatchEvent(new t.dom.window.Event("input"));
     const labels = () => [...t.root.querySelectorAll('[role="option"]')].map(n => n.querySelector(".cmd-label").textContent);
-    assert.deepEqual(labels(), ["Demeti temizle", "Köprüyü test et", "Sürümü kontrol et", "Tüm ayarlar"]);
+    assert.deepEqual(labels(), ["Demeti temizle", "Köprüyü test et", "Güncelleme", "Tüm ayarlar"]);
     assert.equal(input.getAttribute("role"), "combobox");
     assert.equal(t.root.querySelector('[role="listbox"]').getAttribute("aria-label"), "Komutlar");
     const selected = () => [...t.root.querySelectorAll('[role="option"]')].findIndex(n => n.getAttribute("aria-selected") === "true");
@@ -184,13 +184,35 @@ test("Cmd+K opens the command list; 'koppy' lists the four commands; arrows/Ente
     key(t.dom, doc.body, "k", { metaKey: true });
     const input2 = t.root.querySelector(".palette-input");
     input2.value = "surum"; input2.dispatchEvent(new t.dom.window.Event("input"));
-    assert.deepEqual(labels(), ["Sürümü kontrol et"]);
+    assert.deepEqual(labels(), ["Güncelleme"]);
     key(t.dom, input2, "Enter");
     await tick();
-    assert.deepEqual(calls, ["settings", "update"]);
+    assert.deepEqual(calls, ["settings"]);
     // Esc with the list closed closes the panel
     key(t.dom, doc.body, "Escape");
     assert.ok(!t.root.querySelector(".panel.open"));
+    t.done();
+});
+
+test("update status distinguishes available, current, and uncheckable releases", () => {
+    const t = setup({ bridgeState: "connected", installedVersion: "0.9.0", latestVersion: "0.10.2", downloadUrl: "https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js" });
+    assert.match(t.root.querySelector(".line-text").textContent, /kendiliğinden kurulacak/);
+    assert.equal(t.root.querySelector(".line-action").textContent, "Şimdi kur");
+    t.done();
+    const current = setup({ bridgeState: "connected", installedVersion: "0.10.2", latestVersion: "0.10.2" });
+    assert.doesNotMatch(current.root.textContent, /kendiliğinden kurulacak|Şimdi kur/);
+    current.done();
+    const unknown = setup({ bridgeState: "connected", installedVersion: "0.10.2", latestVersionError: true });
+    assert.match(unknown.root.textContent, /güncelleme denetlenemedi/);
+    unknown.done();
+});
+
+test("Şimdi kur opens the configured download URL in a new tab", async () => {
+    let opened;
+    const t = setup({ bridgeState: "connected", installedVersion: "0.9.0", latestVersion: "0.10.2", downloadUrl: "https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js", openDownload(url) { opened = url; return true; } });
+    assert.match(t.root.querySelector(".line-text").textContent, /kendiliğinden kurulacak/);
+    t.root.querySelector(".line-action").click();
+    assert.equal(opened, "https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js");
     t.done();
 });
 

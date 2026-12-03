@@ -28,16 +28,16 @@ test("K36 previewEnabled / formatBytes / formatAgoShort", () => {
 });
 test("K36 statusModel: ok / problem (single action) / update", () => {
     const base = { installedVersion: "0.9.0", latestVersion: "0.9.0", lastCopyAt: 10000, now: 12400 };
-    assert.deepEqual(Deck.statusModel(Object.assign({ bridgeState: "connected" }, base)), { mode: "ok", text: "Köprü Bağlı · Son kopya 2 sn · 0.9.0 güncel", action: null, actionLabel: "" });
+    assert.deepEqual(Deck.statusModel(Object.assign({ bridgeState: "connected" }, base)), { mode: "ok", text: "Köprü Bağlı · Son kopya 2 sn · güncel", action: null, actionLabel: "" });
     const closed = Deck.statusModel(Object.assign({ bridgeState: "closed" }, base));
     assert.equal(closed.mode, "problem"); assert.equal(closed.actionLabel, "Yeniden bağlan");
     assert.equal(Deck.statusModel(Object.assign({ bridgeState: "key-stale" }, base)).mode, "problem");
     const newer = Deck.statusModel(Object.assign({ bridgeState: "connected" }, base, { latestVersion: "0.9.1" }));
-    assert.equal(newer.mode, "update"); assert.equal(newer.actionLabel, "Yenile"); assert.match(newer.text, /0\.9\.1 hazır/);
-    assert.match(Deck.statusModel({ bridgeState: "connected", installedVersion: "0.9.0", latestVersion: null }).text, /Son kopya yok · 0\.9\.0$/);
+    assert.equal(newer.mode, "update"); assert.equal(newer.actionLabel, "Şimdi kur"); assert.match(newer.text, /kendiliğinden kurulacak/);
+    assert.match(Deck.statusModel({ bridgeState: "connected", installedVersion: "0.9.0", latestVersionError: true }).text, /güncelleme denetlenemedi/);
 });
 test("K36 matchCommands: 'koppy' / empty -> the four core commands; others filter by words (Turkish-insensitive)", () => {
-    const cmds = [{ label: "Demeti temizle", core: true, words: "sil" }, { label: "Köprüyü test et", core: true }, { label: "Sürümü kontrol et", core: true }, { label: "Tüm ayarlar", core: true }];
+            const cmds = [{ label: "Demeti temizle", core: true, words: "sil" }, { label: "Köprüyü test et", core: true }, { label: "Güncelleme", core: true, words: "guncelle guncelleme surum versiyon simdi kur" }, { label: "Tüm ayarlar", core: true }];
     assert.equal(Deck.matchCommands(cmds, "koppy").length, 4);
     assert.equal(Deck.matchCommands(cmds, "").length, 4);
     assert.deepEqual(Deck.matchCommands(cmds, "kopru").map(c => c.label), ["Köprüyü test et"]);

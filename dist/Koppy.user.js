@@ -36607,11 +36607,13 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         const copy = ago ? "Son kopya " + ago : "Son kopya yok";
         const installed = String(o.installedVersion || "");
         const cmp = o.latestVersion ? compareVersions(installed, o.latestVersion) : null;
-        const version = !installed ? "" : cmp === 0 ? installed + " güncel" : cmp === 1 ? o.latestVersion + " hazır" : installed;
+        const version = !installed ? "" : cmp === 0 ? "güncel" : cmp === 1 ? "yeni sürüm hazır — kendiliğinden kurulacak" : installed;
+        if (o.latestVersionError) return { mode: "problem", text: "güncelleme denetlenemedi", action: null, actionLabel: "" };
         if (state === "closed") return { mode: "problem", text: [label, copy].join(" · "), action: "reconnect", actionLabel: "Yeniden bağlan" };
         if (state === "key-stale" || state === "no-token") return { mode: "problem", text: [label, copy].join(" · "), action: "key", actionLabel: "Anahtarı gir" };
-        if (cmp === 1) return { mode: "update", text: [label, copy, version].filter(Boolean).join(" · "), action: "reload", actionLabel: "Yenile" };
-        return { mode: "ok", text: [label, copy, version].filter(Boolean).join(" · "), action: null, actionLabel: "" };
+        const statusText = [label, copy, version].filter(Boolean).join(" · ");
+        if (cmp === 1) return { mode: "update", text: statusText, action: "install", actionLabel: "Şimdi kur" };
+        return { mode: "ok", text: statusText, action: null, actionLabel: "" };
     }
 
     function create(doc, tag, className, text) {
@@ -36688,8 +36690,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         let lastModifier = null;
         let stackOnCopy = typeof settings.getStackOnCopy === "function" ? settings.getStackOnCopy() !== false : true;
         let bridgeInfo = { state: "unknown", count: null, bytes: 0, items: null, text: "" };
-        let latestVersion = null;
-        let latestFetchedAt = 0;
+        let latestVersion = Object.prototype.hasOwnProperty.call(settings, "latestVersion") ? settings.latestVersion : null;
+        let latestFetchedAt = latestVersion || settings.latestVersionError ? Date.now() : 0;
         let statusSeq = 0;
         let tickTimer;
         let tickCount = 0;
@@ -36835,18 +36837,22 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             return statusModel({
                 bridgeState: bridgeInfo.state, lastCopyAt: lastCopyAt(), now: Date.now(),
                 installedVersion: settings.installedVersion, latestVersion,
+                latestVersionError: settings.latestVersionError === true,
             });
         }
 
         function runAction(action) {
-            if (action === "reconnect") { setFlash("Köprüye bağlanılıyor…"); refreshBridge().then(() => { if (bridgeInfo.state === "connected") setFlash("Köprü bağlandı"); else setFlash("Köprü yanıt vermedi", true); }); }
+            if (action === "install") {
+                // Tampermonkey owns its automatic-check schedule; opening its install URL is an explicit shortcut, not a claim that Koppy installed itself.
+                if (typeof settings.openDownload === "function") settings.openDownload(settings.downloadUrl);
+            }
+            else if (action === "reconnect") { setFlash("Köprüye bağlanılıyor…"); refreshBridge().then(() => { if (bridgeInfo.state === "connected") setFlash("Köprü bağlandı"); else setFlash("Köprü yanıt vermedi", true); }); }
             else if (action === "key") openSettings();
-            else if (action === "reload") { if (typeof settings.reload === "function") settings.reload(); else win.location.reload(); }
         }
 
         function renderLine() {
             const status = model();
-            const shown = flash ? { mode: flash.error ? "problem" : "ok", text: flash.text, action: null, actionLabel: "" } : status;
+            const shown = flash && flash.persistent ? status : flash ? { mode: flash.error ? "problem" : "ok", text: flash.text, action: null, actionLabel: "" } : status;
             const actionable = Boolean(shown.action);
             const node = create(doc, actionable ? "button" : "div", "line " + shown.mode);
             if (actionable) { node.type = "button"; node.dataset.action = shown.action; }
@@ -36860,6 +36866,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 node.setAttribute("aria-label", shown.text + ". " + shown.actionLabel);
                 node.addEventListener("click", event => { if (isUserEvent(event)) runAction(shown.action); });
             }
+            if (shown.action === "install" && flash && flash.persistent) flash = null;
             if (bridgeInfo.text) node.title = bridgeInfo.text;
             return node;
         }
@@ -36993,10 +37000,9 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                         else setFlash("Köprü " + (BRIDGE_LABELS[bridgeInfo.state] || "…").toLowerCase() + (bridgeInfo.text ? " — " + bridgeInfo.text : ""), true);
                     });
                 } },
-                { id: "update", label: "Sürümü kontrol et", hint: settings.installedVersion || "", words: "guncelle guncelleme surum versiyon", core: true, run: () => {
-                    if (typeof settings.openUpdate !== "function") return setFlash("Sürüm denetimi kullanılamıyor", true);
-                    setFlash("Yayın kontrol ediliyor…");
-                    Promise.resolve().then(() => settings.openUpdate()).then(text => setFlash(text), () => setFlash("yayın okunamadı", true));
+                { id: "update", label: "Güncelleme", hint: settings.installedVersion || "", words: "guncelle guncelleme surum versiyon simdi kur", core: true, run: () => {
+                    flash = { text: "Tampermonkey güncelleme denetimini kendisi zamanlar", error: false, persistent: true };
+                    updateLine();
                 } },
                 { id: "settings", label: "Tüm ayarlar", hint: "", words: "ayar tercih", core: true, run: openSettings },
             ];
@@ -37102,8 +37108,14 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 latestFetchedAt = now;
                 Promise.resolve().then(() => settings.getLatestVersion()).then(version => {
                     latestVersion = version || null;
+                    latestFetchedAt = Date.now();
+                    settings.latestVersionError = false;
                     updateLine();
-                }).catch(() => { latestFetchedAt = 0; });
+                }).catch(() => {
+                    latestFetchedAt = Date.now();
+                    settings.latestVersionError = true;
+                    updateLine();
+                });
             }
         }
 
@@ -40626,9 +40638,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             },
             openUpdate: koppyOpenUpdate,
             installedVersion: GM_info.script.version,
-            updateUrl: "https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.meta.js",
-            copyUpdateUrl: () => _GM_setClipboard("https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js", "text"),
-            openRawUpdate: () => _GM_openInTab("https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.meta.js", {active:true}),
+            downloadUrl: "https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js",
+            openDownload: url => _GM_openInTab(url, {active:true}),
             openGallery: koppyOpenGallery,
             openStitcher: koppyOpenStitcher,
             toggleFloatBar: koppyToggleFloatBar,

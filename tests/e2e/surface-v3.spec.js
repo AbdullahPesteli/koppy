@@ -59,7 +59,7 @@ async function boot(page, { bridge = "up", token = true, published = "0.9.0", ve
         if (token) values.set("koppy.bridgeToken", tokenValue);
         window.GM_getValue = (k, f) => values.has(k) ? values.get(k) : f; window.GM_setValue = (k, v) => values.set(k, v); window.GM_deleteValue = k => values.delete(k);
         window.GM_addStyle = css => { const s = document.createElement("style"); s.textContent = css; document.head.appendChild(s); return s; };
-        window.GM_info = { script: { version }, scriptHandler: "Tampermonkey" }; window.GM_openInTab = () => null; window.GM_setClipboard = () => {};
+        window.GM_info = { script: { version }, scriptHandler: "Tampermonkey" }; window.GM_openInTab = (url, options) => { window.open(url, "_blank"); return null; }; window.GM_setClipboard = () => {};
         window.__cmds = []; window.GM_registerMenuCommand = (label, cb) => { window.__cmds.push({ label, cb }); return window.__cmds.length; };
         window.GM_notification = () => {}; window.GM_download = () => {};
         window.GM_xmlhttpRequest = o => {
@@ -99,7 +99,7 @@ test("K36: empty bundle is honest ('Henüz kopya yok'), bridge up, healthy statu
     await openPanel(page);
     await expect(deck(page).locator(".empty")).toContainText("Henüz kopya yok");
     await expect(deck(page).locator(".tile")).toHaveCount(0);
-    await expect(deck(page).locator(".line")).toHaveText("Köprü Bağlı · Son kopya yok · 0.9.0 güncel");
+    await expect(deck(page).locator(".line")).toHaveText("Köprü Bağlı · Son kopya yok · güncel");
     if (browserName === "chromium") await shot(page, "1-bos.png");
     expect(errors).toEqual([]);
 });
@@ -112,7 +112,7 @@ test("K36: three real copies fill the strip (bridge /v1/stack), size line, Son k
     await expect(deck(page).locator(".tile")).toHaveCount(3, { timeout: 15000 });
     expect(state.items.length).toBe(3);
     await expect(deck(page).locator(".summary")).toHaveText(/^3 görsel · \d+ KB$/);
-    await expect(deck(page).locator(".line")).toHaveText(/^Köprü Bağlı · Son kopya (şimdi|\d+ sn) · 0\.9\.0 güncel$/);
+    await expect(deck(page).locator(".line")).toHaveText(/^Köprü Bağlı · Son kopya (şimdi|\d+ sn) · güncel$/);
     // every tile loads a real image from the bridge file endpoint (not a placeholder)
     await expect.poll(() => deck(page).locator(".thumb").evaluateAll(imgs => imgs.every(i => i.complete && i.naturalWidth > 0))).toBe(true);
     expect(state.files.length).toBeGreaterThanOrEqual(3);
@@ -181,21 +181,21 @@ test("K36: no token", async ({ page }) => {
     await expect(deck(page).locator(".line")).toContainText("Köprü Anahtar yok");
 });
 
-test("K36: newer published version -> line offers 'Yenile' and clicking reloads", async ({ page }) => {
+test("K36: newer published version -> line offers 'Şimdi kur' and opens @downloadURL in a new tab", async ({ page }) => {
     await boot(page, { published: "0.9.1" });
     await openPanel(page);
     const line = deck(page).locator(".line");
-    await expect(line).toContainText("0.9.1 hazır");
-    await expect(line.locator(".line-action")).toHaveText("Yenile");
-    const nav = page.waitForEvent("framenavigated", { timeout: 10000 });
-    await line.click();
-    await nav;
+    await expect(line).toContainText("yeni sürüm hazır — kendiliğinden kurulacak");
+    await expect(line.locator(".line-action")).toHaveText("Şimdi kur");
+    const popup = page.waitForEvent("popup");
+    await line.locator(".line-action").click();
+    await expect(popup).resolves.toHaveURL("https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js");
 });
 
-test("K36: meta.js unreachable -> shows the running version without claiming 'güncel'", async ({ page }) => {
+test("K36: meta.js unreachable -> says update could not be checked", async ({ page }) => {
     await boot(page, { published: null });
     await openPanel(page);
-    await expect(deck(page).locator(".line")).toHaveText("Köprü Bağlı · Son kopya yok · 0.9.0");
+    await expect(deck(page).locator(".line")).toHaveText("güncelleme denetlenemedi");
 });
 
 test("K36: the two switches are real settings; 'Kopyalarken demete ekle' off -> a copy leaves the bundle untouched", async ({ page }) => {
@@ -231,7 +231,7 @@ test("K36: Cmd+K list — 'Koppy' shows four commands; arrows/Enter/Esc; focus r
     await expect(d.locator(".palette")).toBeVisible();
     await expect(d.locator(".palette-input")).toBeFocused();
     await page.keyboard.type("Koppy");
-    await expect(d.getByRole("option")).toHaveText(["Demeti temizle3 görsel", "Köprüyü test et", "Sürümü kontrol et0.9.0", "Tüm ayarlar"]);
+    await expect(d.getByRole("option")).toHaveText(["Demeti temizle3 görsel", "Köprüyü test et", "Güncelleme0.9.0", "Tüm ayarlar"]);
     await expect(d.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");

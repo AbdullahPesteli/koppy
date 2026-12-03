@@ -88,7 +88,7 @@ test("surface v3: strip, switches and Cmd+K list work; the panel stays compact a
     await host.locator(".kbd").click();
     await host.locator(".palette-input").fill("surum");
     await host.locator(".palette-input").press("Enter");
-    await expect.poll(() => page.evaluate(() => window.__updates)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.__updates)).toBeUndefined();
     // outside click closes (no pin any more)
     await page.mouse.click(120, 120);
     await expect(host.locator(".panel.open")).toHaveCount(0);
