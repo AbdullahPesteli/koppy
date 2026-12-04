@@ -104,7 +104,7 @@ async function openSettings(page) {
         await page.evaluate(() => window.__commands[0].callback());
     }
     await expect(deck.locator(".panel.open")).toBeVisible();
-    await deck.locator(".kbd").click(); // K36: Tüm ayarlar lives in the Cmd+K list
+    await deck.locator(".palette-trigger").click(); // K42 command layer; settings are no longer a palette command
     await deck.locator(".palette-input").fill("ayar");
     await deck.locator(".palette-input").press("Enter");
     await expect.poll(async () => {

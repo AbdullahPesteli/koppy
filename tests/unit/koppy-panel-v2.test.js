@@ -26,22 +26,23 @@ test("K36 previewEnabled / formatBytes / formatAgoShort", () => {
     assert.equal(Deck.formatAgoShort(10000, 12400), "2 sn");
     assert.equal(Deck.formatAgoShort(0, 1), "");
 });
-test("K36 statusModel: ok / problem (single action) / update", () => {
+test("K42 statusModel shows the installed version, recent-copy time, and one action per failure", () => {
     const base = { installedVersion: "0.9.0", latestVersion: "0.9.0", lastCopyAt: 10000, now: 12400 };
-    assert.deepEqual(Deck.statusModel(Object.assign({ bridgeState: "connected" }, base)), { mode: "ok", text: "Köprü Bağlı · Son kopya 2 sn · güncel", action: null, actionLabel: "" });
+    assert.deepEqual(Deck.statusModel(Object.assign({ bridgeState: "connected" }, base)), { mode: "ok", text: "Köprü Bağlı · 2 sn önce · 0.9.0", action: null, actionLabel: "" });
     const closed = Deck.statusModel(Object.assign({ bridgeState: "closed" }, base));
     assert.equal(closed.mode, "problem"); assert.equal(closed.actionLabel, "Yeniden bağlan");
     assert.equal(Deck.statusModel(Object.assign({ bridgeState: "key-stale" }, base)).mode, "problem");
     const newer = Deck.statusModel(Object.assign({ bridgeState: "connected" }, base, { latestVersion: "0.9.1" }));
-    assert.equal(newer.mode, "update"); assert.equal(newer.actionLabel, "Şimdi kur"); assert.match(newer.text, /kendiliğinden kurulacak/);
-    assert.match(Deck.statusModel({ bridgeState: "connected", installedVersion: "0.9.0", latestVersionError: true }).text, /güncelleme denetlenemedi/);
+    assert.equal(newer.mode, "update"); assert.equal(newer.actionLabel, "Yenile"); assert.doesNotMatch(newer.text, /kendiliğinden kurulacak/);
+    const error = Deck.statusModel({ bridgeState: "connected", installedVersion: "0.9.0", latestVersionError: true });
+    assert.equal(error.actionLabel, "Yenile"); assert.match(error.text, /Sürüm denetlenemedi/);
 });
 test("K36 matchCommands: 'koppy' / empty -> the four core commands; others filter by words (Turkish-insensitive)", () => {
-            const cmds = [{ label: "Demeti temizle", core: true, words: "sil" }, { label: "Köprüyü test et", core: true }, { label: "Güncelleme", core: true, words: "guncelle guncelleme surum versiyon simdi kur" }, { label: "Tüm ayarlar", core: true }];
+            const cmds = [{ label: "Demeti temizle", core: true, words: "sil" }, { label: "Köprüyü test et", core: true }, { label: "Sürümü kontrol et", core: true, words: "guncelle surum versiyon kontrol" }, { label: "Çubuğu taşı", core: true, words: "cubuk tasi" }];
     assert.equal(Deck.matchCommands(cmds, "koppy").length, 4);
     assert.equal(Deck.matchCommands(cmds, "").length, 4);
     assert.deepEqual(Deck.matchCommands(cmds, "kopru").map(c => c.label), ["Köprüyü test et"]);
-    assert.deepEqual(Deck.matchCommands(cmds, "TÜM").map(c => c.label), ["Tüm ayarlar"]);
+    assert.deepEqual(Deck.matchCommands(cmds, "tasi").map(c => c.label), ["Çubuğu taşı"]);
     assert.deepEqual(Deck.matchCommands(cmds, "zzz"), []);
 });
 test("K35 stackStatus: connected(count) / key-stale(401) / closed / no-token", async () => {

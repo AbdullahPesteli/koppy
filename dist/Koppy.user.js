@@ -36492,9 +36492,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
     "use strict";
 
-    // K36 surface v3: the product is the bundle ("demet"). One strip of thumbnails, one status line,
-    // two behaviour switches, and a Cmd+K command list. No tabs, no settings form, no cards.
-    const ACCENT = "#5b7cfa";
+    // K42 surface v4: the bundle comes first; live counts, bytes, and status stay grounded in the bridge/local data.
+    const ACCENT = "#C9A227";
     const MODIFIERS = [
         { id: "ctrl", label: "⌃", name: "Control" },
         { id: "alt", label: "⌥", name: "Option" },
@@ -36605,15 +36604,16 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         const label = "Köprü " + (BRIDGE_LABELS[state] || BRIDGE_LABELS.unknown);
         const ago = formatAgoShort(o.lastCopyAt, o.now);
         const copy = ago ? "Son kopya " + ago : "Son kopya yok";
+        const summaryCopy = ago ? ago + " önce" : "";
         const installed = String(o.installedVersion || "");
         const cmp = o.latestVersion ? compareVersions(installed, o.latestVersion) : null;
-        const version = !installed ? "" : cmp === 0 ? "güncel" : cmp === 1 ? "yeni sürüm hazır — kendiliğinden kurulacak" : installed;
-        if (o.latestVersionError) return { mode: "problem", text: "güncelleme denetlenemedi", action: null, actionLabel: "" };
-        if (state === "closed") return { mode: "problem", text: [label, copy].join(" · "), action: "reconnect", actionLabel: "Yeniden bağlan" };
-        if (state === "key-stale" || state === "no-token") return { mode: "problem", text: [label, copy].join(" · "), action: "key", actionLabel: "Anahtarı gir" };
-        const statusText = [label, copy, version].filter(Boolean).join(" · ");
-        if (cmp === 1) return { mode: "update", text: statusText, action: "install", actionLabel: "Şimdi kur" };
-        return { mode: "ok", text: statusText, action: null, actionLabel: "" };
+        const version = installed ? installed : "";
+        if (o.latestVersionError) return { mode: "problem", text: [label, copy, "Sürüm denetlenemedi"].filter(Boolean).join(" · "), action: "update", actionLabel: "Yenile" };
+        if (state === "closed") return { mode: "problem", text: [label, summaryCopy ? "· " + summaryCopy : "", version ? "· " + version : ""].filter(Boolean).join(" "), action: "reconnect", actionLabel: "Yeniden bağlan" };
+        if (state === "key-stale" || state === "no-token") return { mode: "problem", text: [label, summaryCopy ? "· " + summaryCopy : "", version ? "· " + version : ""].filter(Boolean).join(" "), action: "key", actionLabel: "Yeniden bağlan" };
+        const statusText = [label, summaryCopy ? "· " + summaryCopy : "", version ? "· " + version : ""].filter(Boolean).join(" ");
+        if (cmp === 1) return { mode: "update", text: statusText, action: "update", actionLabel: "Yenile" };
+        return { mode: state === "connected" ? "ok" : "problem", text: statusText, action: state === "connected" ? null : "reconnect", actionLabel: state === "connected" ? "" : "Yeniden bağlan" };
     }
 
     function create(doc, tag, className, text) {
@@ -36627,38 +36627,52 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         :host { all: initial; }
         *, *::before, *::after { box-sizing: border-box; }
         [hidden] { display: none !important; }
-        .panel { position: fixed; right: 20px; top: 82px; width: min(284px, calc(100vw - 32px)); transform: translateY(-4px); opacity: 0; pointer-events: none; color: #f5f5f7; background: #1c1c1e; border: 1px solid #3a3a3c; border-radius: 12px; max-height: calc(100vh - 100px); overflow-y: auto; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; transition: opacity 140ms ease, transform 140ms ease; }
+        .panel { position: fixed; right: 20px; top: 82px; width: min(340px, calc(100vw - 32px)); transform: translateY(-4px); opacity: 0; pointer-events: none; color: #f5f5f7; background: #18191c; border: 1px solid #25272b; border-radius: 16px; max-height: calc(100vh - 100px); overflow-y: auto; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; transition: opacity 140ms ease, transform 140ms ease; }
         .panel.open { opacity: 1; transform: none; pointer-events: auto; } .panel.dragging { transition: none; }
         button, input { appearance: none; font: inherit; color: inherit; }
         button { cursor: pointer; }
-        .header { display: flex; align-items: center; gap: 6px; padding: 12px 12px 10px 14px; }
+        .header { display: flex; align-items: center; gap: 6px; padding: 10px 12px 0; }
         .title { display: flex; min-width: 0; margin-right: auto; align-items: center; gap: 8px; cursor: grab; user-select: none; touch-action: none; } .panel.dragging .title { cursor: grabbing; }
-        .mark { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 5px; background: #3a3a3c; font-size: 12px; font-weight: 700; }
+        .mark { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 5px; background: #292b30; font-size: 12px; font-weight: 700; }
         .brand { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
-        .kbd { height: 22px; padding: 0 7px; border: 1px solid #3a3a3c; border-radius: 6px; background: transparent; color: #8e8e93; font-size: 11px; } .kbd:hover { color: #f5f5f7; border-color: #636366; }
-        .icon { width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #8e8e93; font-size: 19px; line-height: 1; } .icon:hover { color: #f5f5f7; background: #2c2c2e; }
-        .palette { margin: 0 12px 8px; border: 1px solid #3a3a3c; border-radius: 8px; background: #161618; }
-        .palette-input { display: block; width: 100%; height: 34px; padding: 0 10px; border: 0; border-bottom: 1px solid #3a3a3c; border-radius: 8px 8px 0 0; background: transparent; color: #f5f5f7; font-size: 13px; outline: 0; } .palette-input::placeholder { color: #636366; }
-        .palette:focus-within { border-color: ${ACCENT}; }
-        .cmds { margin: 0; padding: 4px; list-style: none; }
-        .cmd { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 5px; color: #d1d1d6; cursor: default; } .cmd[aria-selected="true"] { background: ${ACCENT}; color: #fff; } .cmd.none { color: #8e8e93; }
-        .cmd-hint { color: #8e8e93; font-size: 11px; font-variant-numeric: tabular-nums; } .cmd[aria-selected="true"] .cmd-hint { color: rgba(255,255,255,.75); }
-        .bundle { padding: 4px 14px 10px; }
-        .grid { display: grid; grid-template-columns: repeat(3, 56px); gap: 6px; margin: 0; padding: 0; list-style: none; }
-        .tile { position: relative; width: 56px; height: 56px; border-radius: 6px; overflow: hidden; background: #2c2c2e; }
-        .thumb { display: block; width: 56px; height: 56px; object-fit: cover; cursor: grab; -webkit-user-drag: element; } .thumb[data-broken="true"] { opacity: .3; }
-        .remove { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 9px; background: rgba(28,28,30,.85); color: #f5f5f7; font-size: 13px; line-height: 18px; opacity: 0; } .tile:hover .remove, .remove:focus-visible { opacity: 1; } .remove:hover { background: #1c1c1e; }
-        .empty { display: grid; gap: 2px; min-height: 56px; padding: 14px 0 6px; align-content: center; } .empty strong { font-size: 14px; font-weight: 600; } .empty span { color: #8e8e93; font-size: 12px; }
-        .foot { display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin-top: 6px; color: #a1a1a6; font-size: 12px; font-variant-numeric: tabular-nums; }
+        .kbd { height: 22px; padding: 0 7px; border: 1px solid #34373d; border-radius: 6px; background: transparent; color: #a1a1a6; font-size: 11px; } .kbd:hover { color: #f5f5f7; border-color: #636366; }
+        .icon { width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #a1a1a6; font-size: 19px; line-height: 1; } .icon:hover { color: #f5f5f7; background: #292b30; }
+        .palette { position: absolute; z-index: 2; top: 10px; right: 10px; left: 10px; margin: 0; border: 1px solid #34373d; border-radius: 10px; background: #17181b; box-shadow: 0 12px 32px rgba(0,0,0,.42); }
+        .palette-input { display: block; width: 100%; height: 38px; padding: 0 10px; border: 0; border-bottom: 1px solid #34373d; border-radius: 10px 10px 0 0; background: transparent; color: #f5f5f7; font-size: 13px; outline: 0; } .palette-input::placeholder { color: #777a80; }
+        .palette:focus-within { border-color: #4b4d52; }
+        .cmds { margin: 0; padding: 4px 0; list-style: none; }
+        .cmd { position: relative; display: flex; justify-content: space-between; gap: 8px; min-height: 38px; align-items: center; padding: 6px 10px 6px 14px; color: #d1d1d6; cursor: default; } .cmd::before { position: absolute; top: 5px; bottom: 5px; left: 0; width: 3px; background: transparent; content: ""; } .cmd[aria-selected="true"] { background: #24262a; color: #fff; } .cmd[aria-selected="true"]::before { background: ${ACCENT}; } .cmd.none { color: #8e8e93; }
+        .cmd-hint { color: #8e8e93; font-size: 11px; font-variant-numeric: tabular-nums; } .cmd[aria-selected="true"] .cmd-hint { color: #a1a1a6; }
+        .palette-hint { padding: 8px 12px; border-top: 1px solid #34373d; color: #909197; font-size: 11px; }
+        .bundle { padding: 0 14px 0; }
+        .filmstrip { height: 44px; margin: 0 -14px; overflow: hidden; }
+        .filmtrack { display: flex; height: 44px; padding-left: 0; }
+        .frame { position: relative; flex: 0 0 44px; width: 44px; height: 44px; overflow: hidden; margin-right: -2px; border-radius: 0 7px 7px 0; background: #27292e; }
+        .frame:first-child { border-radius: 7px 7px 7px 0; }
+        .frame:last-child { margin-right: 0; }
+        .frame-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+        .frame-overflow { display: grid; place-items: center; background: #292b30; color: #d1d1d6; font-size: 12px; font-weight: 600; }
+        .bundle-summary { display: flex; min-height: 80px; align-items: center; gap: 12px; padding: 4px 2px 8px; }
+        .bundle-count { color: #f5f5f7; font-size: 40px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+        .bundle-meta { color: #92949a; font-size: 11px; white-space: nowrap; }
+        .bundle-clear { margin-left: auto; padding: 8px 4px; border: 0; background: transparent; color: #e6e6e9; font-size: 13px; }
+        .bundle-clear:hover { color: #fff; }
+        .empty { min-height: 80px; padding: 0 2px; align-content: center; color: #a1a1a6; font-size: 12px; }
+        .empty strong { font: inherit; }
+        .foot { display: none; }
         .link { padding: 2px 0; border: 0; background: transparent; color: ${ACCENT}; font-size: 12px; } .link:hover { text-decoration: underline; }
-        .line { display: flex; width: 100%; min-height: 32px; align-items: center; gap: 8px; margin: 0; padding: 7px 14px; border: 0; border-top: 1px solid #3a3a3c; background: transparent; color: #a1a1a6; font-size: 11.5px; text-align: left; font-variant-numeric: tabular-nums; }
-        .line-text { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .line-action { flex: none; text-decoration: underline; }
-        .line.problem { color: #ff6961; } .line.update { color: #f5f5f7; } button.line { cursor: pointer; } button.line:hover { background: #232325; }
-        .switches { border-top: 1px solid #3a3a3c; padding: 2px 14px 6px; }
-        .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; } .row + .row { border-top: 1px solid #2c2c2e; }
-        .row-label { font-size: 13px; }
-        .sw { position: relative; flex: none; width: 36px; height: 22px; padding: 0; border: 0; border-radius: 11px; background: #48484a; transition: background 120ms ease; } .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform 120ms ease; }
-        .sw[aria-checked="true"] { background: ${ACCENT}; } .sw[aria-checked="true"]::after { transform: translateX(14px); }
+        .line { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 6px; margin: 0; padding: 0 14px; border: 0; border-top: 1px solid #34363b; background: transparent; color: #92949a; font-size: 11px; text-align: left; font-variant-numeric: tabular-nums; }
+        .status-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: #57b881; }
+        .line.problem .status-dot, .line.update .status-dot { background: #d59d3d; }
+        .line-text { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .line-action { flex: none; color: #c7c8cc; text-decoration: none; }
+        button.line { cursor: pointer; } button.line:hover { background: #212327; }
+        .switches { border-top: 1px solid #34363b; padding: 2px 14px 0; }
+        .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; } .row + .row { border-top: 1px solid #2d2f34; }
+        .row-label { font-size: 15px; }
+        .sw { position: relative; flex: none; width: 44px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: #42444a; transition: background 120ms ease; } .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 120ms ease; }
+        .sw[aria-checked="true"] { background: #42444a; box-shadow: inset 0 0 0 1px ${ACCENT}; } .sw[aria-checked="true"]::after { transform: translateX(18px); }
+        .palette-trigger { display: flex; width: calc(100% - 28px); min-height: 46px; align-items: center; justify-content: center; gap: 6px; margin: 10px 14px 12px; border: 0; border-radius: 10px; background: #292b30; color: #ededf0; font-size: 14px; }
+        .palette-trigger:hover { background: #303238; }
         button:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 2px; } .line:focus-visible { outline-offset: -2px; }
         @media (max-width: 600px) { .panel { right: 8px; left: 8px; top: auto; bottom: 8px; width: auto; } .panel.manual { right: auto; bottom: auto; } }
         @media (prefers-reduced-motion: reduce) { .panel, .sw, .sw::after { transition: none; } }
@@ -36689,7 +36703,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         let flashTimer;
         let lastModifier = null;
         let stackOnCopy = typeof settings.getStackOnCopy === "function" ? settings.getStackOnCopy() !== false : true;
-        let bridgeInfo = { state: "unknown", count: null, bytes: 0, items: null, text: "" };
+        let bridgeInfo = { state: settings.bridgeState || "unknown", count: null, bytes: 0, items: null, text: "" };
         let latestVersion = Object.prototype.hasOwnProperty.call(settings, "latestVersion") ? settings.latestVersion : null;
         let latestFetchedAt = latestVersion || settings.latestVersionError ? Date.now() : 0;
         let statusSeq = 0;
@@ -36842,12 +36856,25 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         }
 
         function runAction(action) {
-            if (action === "install") {
-                // Tampermonkey owns its automatic-check schedule; opening its install URL is an explicit shortcut, not a claim that Koppy installed itself.
+            if (action === "update") {
+                if (typeof settings.getLatestVersion === "function") {
+                    setFlash("Sürüm denetlenemedi", true);
+                    Promise.resolve().then(() => settings.getLatestVersion()).then(version => {
+                        latestVersion = version || null;
+                        settings.latestVersionError = false;
+                        latestFetchedAt = Date.now();
+                        updateLine();
+                    }).catch(() => {
+                        settings.latestVersionError = true;
+                        updateLine();
+                    });
+                }
+            }
+            else if (action === "install") {
                 if (typeof settings.openDownload === "function") settings.openDownload(settings.downloadUrl);
             }
             else if (action === "reconnect") { setFlash("Köprüye bağlanılıyor…"); refreshBridge().then(() => { if (bridgeInfo.state === "connected") setFlash("Köprü bağlandı"); else setFlash("Köprü yanıt vermedi", true); }); }
-            else if (action === "key") openSettings();
+            else if (action === "key") { setFlash("Köprü bağlantısı yenilenemedi", true); openSettings(); }
         }
 
         function renderLine() {
@@ -36860,7 +36887,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             node.dataset.focusKey = "line";
             node.dataset.line = "true";
             const text = create(doc, "span", "line-text", shown.text);
-            node.append(text);
+            node.append(create(doc, "span", "status-dot"), text);
             if (actionable) {
                 node.append(create(doc, "span", "line-action", shown.actionLabel));
                 node.setAttribute("aria-label", shown.text + ". " + shown.actionLabel);
@@ -36882,7 +36909,6 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 lineNode.title = next.title;
                 if (next.getAttribute("aria-label")) lineNode.setAttribute("aria-label", next.getAttribute("aria-label")); else lineNode.removeAttribute("aria-label");
                 if (focused) lineNode.focus({ preventScroll: true });
-                // swap handlers only when the action changed
                 if (lineNode.dataset.action !== next.dataset.action) { lineNode.replaceWith(next); lineNode = next; }
                 else if (next.dataset.action) { lineNode.onclick = () => runAction(next.dataset.action); }
             } else {
@@ -36905,44 +36931,44 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             const section = create(doc, "section", "bundle");
             section.setAttribute("aria-label", "Demet");
             if (!list.length) {
-                const empty = create(doc, "div", "empty");
-                empty.append(create(doc, "strong", "", "Henüz kopya yok"), create(doc, "span", "", stackOnCopy ? "Görselin üzerinde ⌘C — demete eklenir." : "Demete ekleme kapalı — ⌘C yalnız panoya kopyalar."));
-                section.appendChild(empty);
+                section.append(create(doc, "p", "empty", "Henüz kopya yok — görselin üstüne gel, ⌘C"));
             } else {
-                const grid = create(doc, "ul", "grid");
-                grid.setAttribute("aria-label", "Demetteki görseller");
-                list.forEach((tile, index) => {
-                    const cellNode = create(doc, "li", "tile");
-                    cellNode.dataset.key = tile.key;
-                    const img = create(doc, "img", "thumb");
+                const strip = create(doc, "div", "filmstrip");
+                strip.setAttribute("role", "list");
+                strip.setAttribute("aria-label", "Demetteki görseller");
+                const track = create(doc, "div", "filmtrack");
+                const visibleCount = Math.min(list.length, 4);
+                list.slice(0, visibleCount).forEach((tile, index) => {
+                    const frame = create(doc, "div", "frame");
+                    frame.setAttribute("role", "listitem");
+                    frame.setAttribute("aria-label", (index + 1) + ". görsel · " + formatBytes(tile.bytes));
+                    const img = create(doc, "img", "frame-img");
                     img.alt = (index + 1) + ". görsel · " + formatBytes(tile.bytes);
-                    img.draggable = true;
-                    img.addEventListener("dragstart", event => dragStart(event, tile, img));
-                    const remove = create(doc, "button", "remove", "×");
-                    remove.type = "button";
-                    remove.dataset.focusKey = "rm-" + tile.key;
-                    remove.setAttribute("aria-label", (index + 1) + ". görseli demetten çıkar");
-                    remove.addEventListener("click", event => { if (isUserEvent(event)) removeTile(tile); });
-                    cellNode.append(img, remove);
-                    grid.appendChild(cellNode);
                     ensureThumb(tile, img);
+                    frame.appendChild(img);
+                    track.appendChild(frame);
                 });
-                section.appendChild(grid);
-            }
-            const total = list.reduce((sum, tile) => sum + tile.bytes, 0);
-            const foot = create(doc, "div", "foot");
-            const summary = create(doc, "span", "summary", list.length ? list.length + " görsel · " + formatBytes(total) : "0 görsel");
-            summary.dataset.cell = "stack";
-            foot.appendChild(summary);
-            if (list.length) {
-                const clear = create(doc, "button", "link", "Temizle");
+                if (list.length > 4) {
+                    const overflow = create(doc, "div", "frame frame-overflow", "+" + (list.length - 3));
+                    overflow.setAttribute("role", "listitem");
+                    overflow.setAttribute("aria-label", (list.length - 3) + " görsel daha");
+                    track.appendChild(overflow);
+                }
+                strip.appendChild(track);
+                section.appendChild(strip);
+
+                const total = list.reduce((sum, tile) => sum + tile.bytes, 0);
+                const summary = create(doc, "div", "bundle-summary");
+                summary.dataset.cell = "stack";
+                summary.append(create(doc, "span", "bundle-count", String(list.length)), create(doc, "span", "bundle-meta", "görsel · " + formatBytes(total)));
+                const clear = create(doc, "button", "bundle-clear", "Temizle");
                 clear.type = "button";
                 clear.dataset.focusKey = "clear";
                 clear.setAttribute("aria-label", "Demeti temizle");
                 clear.addEventListener("click", event => { if (isUserEvent(event)) clearAll(); });
-                foot.appendChild(clear);
+                summary.appendChild(clear);
+                section.appendChild(summary);
             }
-            section.appendChild(foot);
             body.appendChild(section);
 
             lineNode = renderLine();
@@ -36959,7 +36985,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                 MODIFIERS.forEach(item => { values["floatBar.globalkeys." + item.id] = item.id === wanted; });
                 if (save(values)) renderBody(); else setFlash("Kaydedilemedi; değişiklik uygulanmadı", true);
             }, "Kapalıyken hiçbir tuş önizleme açmaz; ⌘C etkilenmez"));
-            switches.appendChild(switchRow("stack", "Kopyalarken demete ekle", stackOnCopy, () => {
+            switches.appendChild(switchRow("stack", "Demete ekle", stackOnCopy, () => {
                 stackOnCopy = !stackOnCopy;
                 if (typeof settings.setStackOnCopy === "function") settings.setStackOnCopy(stackOnCopy);
                 renderBody();
@@ -37000,11 +37026,13 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
                         else setFlash("Köprü " + (BRIDGE_LABELS[bridgeInfo.state] || "…").toLowerCase() + (bridgeInfo.text ? " — " + bridgeInfo.text : ""), true);
                     });
                 } },
-                { id: "update", label: "Güncelleme", hint: settings.installedVersion || "", words: "guncelle guncelleme surum versiyon simdi kur", core: true, run: () => {
-                    flash = { text: "Tampermonkey güncelleme denetimini kendisi zamanlar", error: false, persistent: true };
-                    updateLine();
+                { id: "update", label: "Sürümü kontrol et", hint: settings.installedVersion || "", words: "guncelle guncelleme surum versiyon kontrol", core: true, run: () => { runAction("update"); } },
+                { id: "move", label: "Çubuğu taşı", hint: "", words: "cubuk tasi konum", core: true, run: () => {
+                    closePalette();
+                    hide();
+                    if (typeof settings.openMoveBar === "function") settings.openMoveBar();
+                    else setFlash("Çubuğu taşımak için sayfadaki Koppy çubuğunu sürükleyin");
                 } },
-                { id: "settings", label: "Tüm ayarlar", hint: "", words: "ayar tercih", core: true, run: openSettings },
             ];
         }
 
@@ -37013,6 +37041,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             paletteVisible = matchCommands(commands(), paletteInput.value);
             if (paletteIndex >= paletteVisible.length) paletteIndex = Math.max(0, paletteVisible.length - 1);
             paletteList.textContent = "";
+            const oldHint = palette.querySelector(".palette-hint");
+            if (oldHint) oldHint.remove();
             paletteVisible.forEach((item, index) => {
                 const option = create(doc, "li", "cmd");
                 option.id = "cmd-" + item.id;
@@ -37026,6 +37056,10 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             if (!paletteVisible.length) paletteList.appendChild(Object.assign(create(doc, "li", "cmd none", "Eşleşen komut yok"), {}));
             const active = paletteVisible[paletteIndex];
             if (active) paletteInput.setAttribute("aria-activedescendant", "cmd-" + active.id); else paletteInput.removeAttribute("aria-activedescendant");
+            if (paletteOpen && palette) {
+                const hint = create(doc, "div", "palette-hint", "↑↓ gez · ↵ seç · esc kapat");
+                palette.appendChild(hint);
+            }
         }
 
         function markActive() {
@@ -37149,10 +37183,10 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             title.title = "Sürükleyerek konumlandır";
             title.append(create(doc, "span", "mark", "K"), create(doc, "strong", "brand", "Koppy"));
             title.addEventListener("pointerdown", beginDrag);
-            const trigger = create(doc, "button", "kbd", "⌘K");
+            const trigger = create(doc, "button", "palette-trigger", "Tüm komutlar ⌘K");
             trigger.type = "button";
             trigger.dataset.focusKey = "palette";
-            trigger.setAttribute("aria-label", "Komut listesini aç (⌘K)");
+            trigger.setAttribute("aria-label", "Tüm komutlar ⌘K");
             trigger.setAttribute("aria-haspopup", "listbox");
             trigger.addEventListener("click", event => { if (isUserEvent(event)) (paletteOpen ? closePalette : openPalette)(); });
             const close = create(doc, "button", "icon", "×");
@@ -37184,7 +37218,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             palette.append(paletteInput, paletteList);
 
             body = create(doc, "div", "body");
-            panel.append(header, palette, body);
+            panel.append(header, body, palette);
             root.append(style, panel);
             doc.documentElement.appendChild(host);
             renderBody();

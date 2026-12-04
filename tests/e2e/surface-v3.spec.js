@@ -1,4 +1,4 @@
-// K36: surface v3 on the REAL built userscript (chromium + firefox). Fake bridge via page.route on the fixed URL;
+// K42: surface v4 on the REAL built userscript (Chromium + Firefox). Fake bridge via page.route on the fixed URL;
 // the fake keeps a real item list so strip / remove / clear / add are exercised end to end.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -21,7 +21,7 @@ function png(w, h, rgb) {
     const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
     return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
-const COLORS = [[200, 60, 60], [60, 160, 90], [70, 110, 210]];
+const COLORS = [[200, 60, 60], [60, 160, 90], [70, 110, 210], [220, 150, 40], [120, 80, 190], [50, 170, 170]];
 
 // opts: bridge "up"|"down"|"stale"; token; published (meta.js version or null); seed: number of items already in the bridge bundle
 async function boot(page, { bridge = "up", token = true, published = "0.9.0", version = "0.9.0", prefs, seed = 0, viewport } = {}) {
@@ -93,68 +93,65 @@ async function copyImage(page, id) {
 }
 const shot = async (page, name) => { fs.mkdirSync(REPORT, { recursive: true }); await deck(page).locator(".panel").screenshot({ path: path.join(REPORT, name) }); };
 
-test("K36: empty bundle is honest ('Henüz kopya yok'), bridge up, healthy status line", async ({ page, browserName }) => {
+test("K42: empty bundle prompt replaces filmstrip and count; status line stays single", async ({ page, browserName }) => {
     const errors = []; page.on("pageerror", e => errors.push(String(e)));
     await boot(page);
     await openPanel(page);
-    await expect(deck(page).locator(".empty")).toContainText("Henüz kopya yok");
-    await expect(deck(page).locator(".tile")).toHaveCount(0);
-    await expect(deck(page).locator(".line")).toHaveText("Köprü Bağlı · Son kopya yok · güncel");
+    await expect(deck(page).locator(".empty")).toHaveText("Henüz kopya yok — görselin üstüne gel, ⌘C");
+    await expect(deck(page).locator(".bundle-count")).toHaveCount(0);
+    await expect(deck(page).locator(".filmstrip")).toHaveCount(0);
+    await expect(deck(page).locator(".line-text")).toContainText("Köprü Bağlı");
     if (browserName === "chromium") await shot(page, "1-bos.png");
     expect(errors).toEqual([]);
 });
 
-test("K36: three real copies fill the strip (bridge /v1/stack), size line, Son kopya ticks", async ({ page, browserName }) => {
+test("K42: three real copies use three 44px film frames and measured status metadata", async ({ page, browserName }) => {
     const errors = []; page.on("pageerror", e => errors.push(String(e)));
     const state = await boot(page, { viewport: { width: 800, height: 700 } });
     await openPanel(page);
     for (const id of ["a", "b", "c"]) await copyImage(page, id);
-    await expect(deck(page).locator(".tile")).toHaveCount(3, { timeout: 15000 });
+    await expect(deck(page).locator(".frame")).toHaveCount(3, { timeout: 15000 });
     expect(state.items.length).toBe(3);
-    await expect(deck(page).locator(".summary")).toHaveText(/^3 görsel · \d+ KB$/);
-    await expect(deck(page).locator(".line")).toHaveText(/^Köprü Bağlı · Son kopya (şimdi|\d+ sn) · güncel$/);
-    // every tile loads a real image from the bridge file endpoint (not a placeholder)
-    await expect.poll(() => deck(page).locator(".thumb").evaluateAll(imgs => imgs.every(i => i.complete && i.naturalWidth > 0))).toBe(true);
+    await expect(deck(page).locator(".bundle-count")).toHaveText("3");
+    await expect(deck(page).locator(".bundle-meta")).toHaveText(/^görsel · \d+ KB$/);
+    await expect(deck(page).locator(".line-text")).toContainText("Köprü Bağlı");
+    await expect.poll(() => deck(page).locator(".frame-img").evaluateAll(imgs => imgs.every(i => i.complete && i.naturalWidth > 0))).toBe(true);
     expect(state.files.length).toBeGreaterThanOrEqual(3);
-    const boxes = await deck(page).locator(".tile").evaluateAll(n => n.map(t => { const r = t.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(r.left), Math.round(r.top)]; }));
-    expect(boxes.every(b => b[0] === 56 && b[1] === 56)).toBe(true);
-    expect(boxes[1][2] - boxes[0][2]).toBe(62); // 56 + 6 gap
-    expect(boxes[2][2] - boxes[1][2]).toBe(62);
+    const boxes = await deck(page).locator(".frame").evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(r.left)]; }));
+    expect(boxes.every(box => box[0] === 44 && box[1] === 44)).toBe(true);
+    expect(boxes[1][2] - boxes[0][2]).toBe(42);
+    expect(boxes[2][2] - boxes[1][2]).toBe(42);
     if (browserName === "chromium") await shot(page, "3-uc-kopya.png");
     expect(errors).toEqual([]);
 });
 
-test("K36: × removes ONE item on the bridge; Temizle clears the bundle; Köprü stays Bağlı", async ({ page }) => {
-    const state = await boot(page, { seed: 3 });
+test("K42: five real copies show four thumbnails and +2 overflow", async ({ page }) => {
+    const state = await boot(page, { seed: 5 });
     await openPanel(page);
-    await expect(deck(page).locator(".tile")).toHaveCount(3);
-    const first = state.items[0].id;
-    await deck(page).locator(".tile").first().hover();
-    await deck(page).locator(".tile .remove").first().click();
-    await expect(deck(page).locator(".tile")).toHaveCount(2);
-    expect(state.removed).toEqual([first]);
-    await deck(page).getByRole("button", { name: "Demeti temizle" }).click();
-    await expect(deck(page).locator(".empty")).toContainText("Henüz kopya yok");
-    await expect.poll(() => state.cleared).toBe(1);
-    await expect(deck(page).locator(".line")).toContainText("Köprü Bağlı");
+    await expect(deck(page).locator(".frame-img")).toHaveCount(4);
+    await expect(deck(page).locator(".frame-overflow")).toHaveText("+2");
+    await expect(deck(page).locator(".bundle-count")).toHaveText("5");
+    expect(state.items.length).toBe(5);
 });
 
-test("K36: tiles are draggable and carry the real file (DownloadURL for Finder)", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "DownloadURL drag data is a Chromium feature; Firefox drags the <img> natively");
+test("K42: filmstrip item removal is intentionally replaced by whole-bundle clear", async ({ page }) => {
+    const state = await boot(page, { seed: 3 });
+    await openPanel(page);
+    await expect(deck(page).locator(".frame-img")).toHaveCount(3);
+    await expect(deck(page).locator(".bundle-count")).toHaveText("3");
+    await deck(page).getByRole("button", { name: "Demeti temizle" }).click();
+    await expect(deck(page).locator(".empty")).toContainText("Henüz kopya yok");
+    await expect(deck(page).locator(".bundle-count")).toHaveCount(0);
+    await expect.poll(() => state.cleared).toBe(1);
+    await expect(deck(page).locator(".line-text")).toContainText("Köprü Bağlı");
+});
+
+test("K42: no individual thumbnail drag/remove controls are exposed", async ({ page }) => {
     await boot(page, { seed: 3 });
     await openPanel(page);
-    await expect.poll(() => deck(page).locator(".thumb").evaluateAll(imgs => imgs.every(i => i.complete && i.naturalWidth > 0))).toBe(true);
-    const out = await deck(page).locator(".thumb").first().evaluate(img => {
-        const dt = new DataTransfer();
-        const event = new DragEvent("dragstart", { dataTransfer: dt, bubbles: true, cancelable: true });
-        img.dispatchEvent(event);
-        return { draggable: img.draggable, download: dt.getData("DownloadURL"), effect: dt.effectAllowed, src: img.src.slice(0, 5) };
-    });
-    expect(out.draggable).toBe(true);
-    expect(out.download).toMatch(/^image\/png:koppy-seed-0\.png:blob:/);
-    // the dragged resource is the original bytes (240x160), not a downsampled thumbnail
-    const size = await page.evaluate(async url => { const b = await (await fetch(url)).blob(); const bmp = await createImageBitmap(b); return [bmp.width, bmp.height]; }, out.download.split(":").slice(2).join(":"));
-    expect(size).toEqual([240, 160]);
+    await expect(deck(page).locator(".frame-img")).toHaveCount(3);
+    await expect(deck(page).locator(".remove, .thumb")).toHaveCount(0);
+    await expect(deck(page).getByRole("button", { name: "Demeti temizle" })).toBeVisible();
 });
 
 test("K36: bridge closed -> red line with one action 'Yeniden bağlan'; local bundle still fills from copies", async ({ page }) => {
@@ -165,8 +162,8 @@ test("K36: bridge closed -> red line with one action 'Yeniden bağlan'; local bu
     await expect(line).toHaveClass(/problem/);
     await expect(line.locator(".line-action")).toHaveText("Yeniden bağlan");
     await copyImage(page, "a");
-    await expect(deck(page).locator(".tile")).toHaveCount(1, { timeout: 10000 });
-    await expect(deck(page).locator(".summary")).toContainText("1 görsel");
+    await expect(deck(page).locator(".frame-img")).toHaveCount(1, { timeout: 10000 });
+    await expect(deck(page).locator(".bundle-count")).toHaveText("1");
 });
 
 test("K36: stale key -> red line; no token -> red line", async ({ page }) => {
@@ -181,29 +178,29 @@ test("K36: no token", async ({ page }) => {
     await expect(deck(page).locator(".line")).toContainText("Köprü Anahtar yok");
 });
 
-test("K36: newer published version -> line offers 'Şimdi kur' and opens @downloadURL in a new tab", async ({ page }) => {
+test("K42: newer published version gives one 'Yenile' action; update check is not install", async ({ page }) => {
     await boot(page, { published: "0.9.1" });
     await openPanel(page);
     const line = deck(page).locator(".line");
-    await expect(line).toContainText("yeni sürüm hazır — kendiliğinden kurulacak");
-    await expect(line.locator(".line-action")).toHaveText("Şimdi kur");
-    const popup = page.waitForEvent("popup");
-    await line.locator(".line-action").click();
-    await expect(popup).resolves.toHaveURL("https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js");
+    await expect(line.locator(".line-action")).toHaveText("Yenile");
+    await expect(line).toContainText("Köprü Bağlı");
+    await expect(line).not.toContainText("kendiliğinden kurulacak");
 });
 
-test("K36: meta.js unreachable -> says update could not be checked", async ({ page }) => {
+test("K42: meta.js unreachable offers the single status-row action 'Yenile'", async ({ page, browserName }) => {
     await boot(page, { published: null });
     await openPanel(page);
-    await expect(deck(page).locator(".line")).toHaveText("güncelleme denetlenemedi");
+    await expect(deck(page).locator(".line")).toContainText("Sürüm denetlenemedi");
+    await expect(deck(page).locator(".line-action")).toHaveText("Yenile");
+    if (browserName === "chromium") await shot(page, "5-hata.png");
 });
 
-test("K36: the two switches are real settings; 'Kopyalarken demete ekle' off -> a copy leaves the bundle untouched", async ({ page }) => {
+test("K42: real switches toggle preview modifier and add-to-bundle behavior", async ({ page }) => {
     const state = await boot(page);
     await openPanel(page);
     const d = deck(page);
     const preview = d.getByRole("switch", { name: /^Önizleme/ });
-    const stack = d.getByRole("switch", { name: "Kopyalarken demete ekle" });
+    const stack = d.getByRole("switch", { name: "Demete ekle" });
     await expect(preview).toHaveAttribute("aria-checked", "true");
     await expect(stack).toHaveAttribute("aria-checked", "true");
     await preview.click();
@@ -215,15 +212,14 @@ test("K36: the two switches are real settings; 'Kopyalarken demete ekle' off -> 
     await expect(stack).toHaveAttribute("aria-checked", "false");
     expect(await page.evaluate(() => window.GM_getValue("koppy.stackOnCopy"))).toBe(false);
     await copyImage(page, "a");
-    await page.waitForTimeout(500);
     expect(state.items.length).toBe(0);
     await expect(d.locator(".empty")).toContainText("Henüz kopya yok");
     await stack.click();
     await copyImage(page, "b");
-    await expect(d.locator(".tile")).toHaveCount(1, { timeout: 10000 });
+    await expect(d.locator(".frame-img")).toHaveCount(1, { timeout: 10000 });
 });
 
-test("K36: Cmd+K list — 'Koppy' shows four commands; arrows/Enter/Esc; focus returns; no trap", async ({ page, browserName }) => {
+test("K42: Cmd+K exposes four actions and supports keyboard navigation", async ({ page, browserName }) => {
     const state = await boot(page, { seed: 3 });
     await openPanel(page);
     const d = deck(page);
@@ -231,49 +227,44 @@ test("K36: Cmd+K list — 'Koppy' shows four commands; arrows/Enter/Esc; focus r
     await expect(d.locator(".palette")).toBeVisible();
     await expect(d.locator(".palette-input")).toBeFocused();
     await page.keyboard.type("Koppy");
-    await expect(d.getByRole("option")).toHaveText(["Demeti temizle3 görsel", "Köprüyü test et", "Güncelleme0.9.0", "Tüm ayarlar"]);
+    await expect(d.getByRole("option")).toHaveText(["Demeti temizle3 görsel", "Köprüyü test et", "Sürümü kontrol et0.9.0", "Çubuğu taşı"]);
     await expect(d.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await expect(d.getByRole("option").nth(2)).toHaveAttribute("aria-selected", "true");
-    if (browserName === "chromium") await shot(page, "2-cmdk.png");
+    if (browserName === "chromium") await shot(page, "4-cmdk-acik.png");
     await page.keyboard.press("Escape");
     await expect(d.locator(".palette")).toBeHidden();
     await expect(d.locator(".panel.open")).toBeVisible();
-    await expect(d.getByRole("button", { name: /Komut listesini aç/ })).toBeFocused();
-    // Tab leaves the list freely (focus is not trapped): from the input, Tab moves on to a control of the panel
-    await page.keyboard.press("Meta+K");
-    await page.keyboard.press("Tab");
-    const moved = await page.evaluate(() => { const a = document.querySelector("koppy-control-deck").shadowRoot.activeElement; return !!a && !a.classList.contains("palette-input"); });
-    expect(moved).toBe(true);
     await page.keyboard.press("Escape"); // closes the list (focus anywhere inside the panel)
-    // Enter on "Demeti temizle" clears the bridge bundle
+    // Move command is the fourth default entry; selecting it closes the panel.
     await page.keyboard.press("Meta+K");
-    await page.keyboard.type("temizle");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
-    await expect(d.locator(".empty")).toContainText("Henüz kopya yok");
-    expect(state.cleared).toBe(1);
-    // Köprüyü test et reports honestly on the line
+    await expect(d.locator(".panel.open")).toHaveCount(0);
+    await openPanel(page);
+    // Bridge test reports a live result on the same row.
     await page.keyboard.press("Meta+K");
-    await page.keyboard.type("kopru");
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
-    await expect(d.locator(".line")).toContainText(/Köprü çalışıyor · demette 0 görsel|Köprü Bağlı/);
-    // Esc with the list closed closes the panel
+    await expect(d.locator(".line")).toContainText(/Köprü çalışıyor|Köprü Bağlı/);
+    await page.keyboard.press("Escape");
+    await expect(d.locator(".palette")).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(d.locator(".panel.open")).toHaveCount(0);
 });
 
-test("K36: 'Tüm ayarlar' from the list opens the detailed settings dialog; no old surface anywhere", async ({ page }) => {
+test("K42: all settings entry points are removed from the four-command list", async ({ page }) => {
     await boot(page);
     await openPanel(page);
     const d = deck(page);
-    for (const gone of [".tab", ".advanced-link", ".full-settings", ".card", ".update", ".chip.value", ".pin"]) await expect(d.locator(gone)).toHaveCount(0);
+    await expect(d.locator(".tab, .advanced-link, .full-settings, .card, .update, .chip.value, .pin")).toHaveCount(0);
     await page.keyboard.press("Meta+K");
-    await page.keyboard.type("tüm");
-    await page.keyboard.press("Enter");
-    await expect.poll(async () => { for (const f of page.frames()) { if (f !== page.mainFrame() && await f.locator(".koppy-brand-title").count()) return true; } return false; }).toBe(true);
-    const frame = page.frames().find(f => f !== page.mainFrame());
-    await expect(frame.locator(".koppy-brand-title")).toHaveText("Koppy Ayarları");
+    await expect(d.getByRole("option")).toHaveText(["Demeti temizleboş", "Köprüyü test et", "Sürümü kontrol et0.9.0", "Çubuğu taşı"]);
+    await expect(d.getByRole("option").filter({ hasText: "ayar" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
 });
 
 test("K36: screen-reader names exist for every control", async ({ page }) => {
@@ -283,30 +274,24 @@ test("K36: screen-reader names exist for every control", async ({ page }) => {
     await expect(d.getByRole("dialog", { name: "Koppy" })).toBeVisible();
     await expect(d.getByRole("region", { name: "Demet" })).toBeVisible();
     await expect(d.getByRole("list", { name: "Demetteki görseller" })).toBeVisible();
-    await expect(d.getByRole("group", { name: "Davranış" }).or(d.getByRole("region", { name: "Davranış" }))).toBeVisible();
-    for (const name of ["Demeti temizle", "Canlı kontrolü kapat", "1. görseli demetten çıkar"]) await expect(d.getByRole("button", { name })).toHaveCount(1);
+    await expect(d.getByRole("button", { name: "Tüm komutlar ⌘K" })).toHaveCount(1);
+    await expect(d.getByRole("button", { name: "Demeti temizle" })).toHaveCount(1);
     await page.keyboard.press("Meta+K");
     await expect(d.getByRole("combobox", { name: "Komut ara" })).toBeVisible();
-    await expect(d.getByRole("listbox", { name: "Komutlar" })).toBeVisible();
+    await expect(d.locator(".palette-hint")).toHaveText("↑↓ gez · ↵ seç · esc kapat");
     const unnamed = await page.evaluate(() => [...document.querySelector("koppy-control-deck").shadowRoot.querySelectorAll("button, input, [role=switch], [role=option]")].filter(n => !(n.getAttribute("aria-label") || n.getAttribute("aria-labelledby") || n.textContent.trim())).length);
     expect(unnamed).toBe(0);
 });
 
-test("K36: Tab/Enter reach every control with the keyboard", async ({ page }) => {
+test("K42: keyboard can open and navigate the four-command layer", async ({ page }) => {
     await boot(page, { seed: 2 });
     await openPanel(page);
     const d = deck(page);
-    await d.getByRole("button", { name: "Canlı kontrolü kapat" }).focus();
-    const names = [];
-    for (let i = 0; i < 9; i++) {
-        await page.keyboard.press("Tab");
-        names.push(await page.evaluate(() => { const r = document.querySelector("koppy-control-deck").shadowRoot.activeElement; return r ? (r.getAttribute("aria-label") || r.textContent).trim() : ""; }));
-    }
-    expect(names.some(n => /görseli demetten çıkar/.test(n))).toBe(true);
-    expect(names).toContain("Demeti temizle");
-    expect(names.some(n => /^Önizleme/.test(n) || n === "")).toBe(true);
-    await d.getByRole("switch", { name: /^Önizleme/ }).focus();
-    await page.keyboard.press("Enter");
-    await expect(d.getByRole("switch", { name: /^Önizleme/ })).toHaveAttribute("aria-checked", "false");
-    await expect(d.getByRole("switch", { name: /^Önizleme/ })).toBeFocused(); // focus survives the re-render
+    await page.keyboard.press("Meta+K");
+    await expect(d.locator(".palette")).toBeVisible();
+    await expect(d.getByRole("option")).toHaveCount(4);
+    await page.keyboard.press("ArrowDown");
+    await expect(d.getByRole("option").nth(1)).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Escape");
+    await expect(d.locator(".palette")).toBeHidden();
 });

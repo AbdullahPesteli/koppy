@@ -4,7 +4,7 @@ const { test, expect } = require("@playwright/test");
 
 const modulePath = path.resolve(__dirname, "../../src/koppy-control-deck.js");
 
-test("surface v3: strip, switches and Cmd+K list work; the panel stays compact and draggable", async ({ page }) => {
+test("surface v4: bundle-first strip, switches, status line and Cmd+K commands work; panel stays draggable", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.setContent("<!doctype html><body style='margin:0;background:#202832'></body>");
     await page.addScriptTag({ path: modulePath });
@@ -77,19 +77,34 @@ test("surface v3: strip, switches and Cmd+K list work; the panel stays compact a
     await expect(panel).toBeVisible();
     // K36: no tabs / cards / update card — the bundle strip, one status line, two switches, a Cmd+K list.
     await expect(host.locator(".tab, .advanced-link, .full-settings, .update, .card")).toHaveCount(0);
-    await expect(panel).toContainText("Henüz kopya yok");
+    await expect(panel).toContainText("Henüz kopya yok — görselin üstüne gel, ⌘C");
+    await expect(host.locator(".bundle-count")).toHaveCount(0);
+    await expect(host.locator(".filmstrip")).toHaveCount(0);
+    await expect(host.locator(".line-text")).toContainText("Köprü …");
+    await expect(host.locator(".palette-trigger")).toHaveText("Tüm komutlar ⌘K");
     await expect(host.locator(".row-label").first()).toHaveText("Önizleme ⌃ basılı");
     await host.locator('button[role="switch"]').first().click(); // preview off
     await expect.poll(() => page.evaluate(() => Object.values(window.__deckPrefs.floatBar.globalkeys).slice(0, 4).some(Boolean))).toBe(false);
     await expect(host.locator('button[role="switch"]').first()).toHaveAttribute("aria-checked", "false");
     await host.locator('button[role="switch"]').first().click(); // back on (restores the last key)
     await expect.poll(() => page.evaluate(() => window.__deckPrefs.floatBar.globalkeys.ctrl)).toBe(true);
-    // Cmd+K command list: update command goes through the integration
-    await host.locator(".kbd").click();
-    await host.locator(".palette-input").fill("surum");
+    // Cmd+K command list opens over the panel and exposes exactly four keyboard commands.
+    await host.locator(".palette-trigger").click();
+    await expect(host.locator(".palette")).toBeVisible();
+    await expect(host.locator(".cmd")).toHaveCount(4);
+    await expect(host.locator(".palette-hint")).toHaveText("↑↓ gez · ↵ seç · esc kapat");
+    await host.locator(".palette-input").press("ArrowDown");
+    await expect(host.locator('.cmd[aria-selected="true"]')).toContainText("Köprüyü test et");
+    await host.locator(".palette-input").press("Escape");
+    // Move command invokes the configured integration and closes the layer.
+    await page.keyboard.press("Control+k");
+    await host.locator(".palette-input").fill("tasi");
+    await host.locator(".palette-input").press("ArrowDown");
     await host.locator(".palette-input").press("Enter");
-    await expect.poll(() => page.evaluate(() => window.__updates)).toBeUndefined();
-    // outside click closes (no pin any more)
+    await expect(host.locator(".palette")).toBeHidden();
+    await expect(host.locator(".panel.open")).toHaveCount(0);
+
+    // outside click is idempotent when a command already closed the panel.
     await page.mouse.click(120, 120);
     await expect(host.locator(".panel.open")).toHaveCount(0);
 
