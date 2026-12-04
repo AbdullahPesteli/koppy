@@ -36604,7 +36604,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         const label = "Köprü " + (BRIDGE_LABELS[state] || BRIDGE_LABELS.unknown);
         const ago = formatAgoShort(o.lastCopyAt, o.now);
         const copy = ago ? "Son kopya " + ago : "Son kopya yok";
-        const summaryCopy = ago ? ago + " önce" : "";
+        const summaryCopy = ago ? (ago === "şimdi" ? "şimdi" : ago + " önce") : "";
         const installed = String(o.installedVersion || "");
         const cmp = o.latestVersion ? compareVersions(installed, o.latestVersion) : null;
         const version = installed ? installed : "";

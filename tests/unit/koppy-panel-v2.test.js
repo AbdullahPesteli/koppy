@@ -30,6 +30,11 @@ test("K36 previewEnabled / formatBytes / formatAgoShort", () => {
 test("K42 statusModel shows the installed version, recent-copy time, and one action per failure", () => {
     const base = { installedVersion: "0.9.0", latestVersion: "0.9.0", lastCopyAt: 10000, now: 12400 };
     assert.deepEqual(Deck.statusModel(Object.assign({ bridgeState: "connected" }, base)), { mode: "ok", text: "Köprü Bağlı · 2 sn önce · 0.9.0", action: null, actionLabel: "" });
+    assert.equal(
+        Deck.statusModel(Object.assign({ bridgeState: "connected" }, base, { lastCopyAt: base.now })).text,
+        "Köprü Bağlı · şimdi · 0.9.0",
+        "sub-second copy must not read 'şimdi önce'"
+    );
     const closed = Deck.statusModel(Object.assign({ bridgeState: "closed" }, base));
     assert.equal(closed.mode, "problem"); assert.equal(closed.actionLabel, "Yeniden bağlan");
     assert.equal(Deck.statusModel(Object.assign({ bridgeState: "key-stale" }, base)).mode, "problem");
