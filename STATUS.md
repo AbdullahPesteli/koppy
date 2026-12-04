@@ -1,6 +1,6 @@
 # Koppy — Durum
 
-**Sürüm:** 0.10.3
+**Sürüm:** 0.11.0
 **Lisans:** MIT
 **Dağıtım:** `dist/Koppy.user.js` üzerinden Tampermonkey
 
