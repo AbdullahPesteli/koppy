@@ -8,10 +8,11 @@ const { test, expect } = require("@playwright/test");
 const distPath = process.env.KOPPY_DIST || path.resolve(__dirname, "../../dist/Koppy.user.js");
 const built = fs.readFileSync(distPath, "utf8");
 const UPDATE_URL = /^\/\/ @updateURL\s+(\S+)/m.exec(built)[1];
+const VERSION = /^\/\/ @version\s+(\S+)/m.exec(built)[1];
 const TOKEN = "k36-e2e-token";
 const BRIDGE = "http://127.0.0.1:47651";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, OPTIONS" };
-const REPORT = path.resolve(__dirname, "../../reports/k36");
+const REPORT = path.resolve(__dirname, "../../reports/k42/fix");
 
 function crc32(buf) { let c, crc = ~0; for (const b of buf) { c = (crc ^ b) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; } return ~crc >>> 0; }
 function chunk(type, data) { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td)); return Buffer.concat([len, td, crc]); }
@@ -24,8 +25,9 @@ function png(w, h, rgb) {
 const COLORS = [[200, 60, 60], [60, 160, 90], [70, 110, 210], [220, 150, 40], [120, 80, 190], [50, 170, 170]];
 
 // opts: bridge "up"|"down"|"stale"; token; published (meta.js version or null); seed: number of items already in the bridge bundle
-async function boot(page, { bridge = "up", token = true, published = "0.9.0", version = "0.9.0", prefs, seed = 0, viewport } = {}) {
+async function boot(page, { bridge = "up", token = true, published = VERSION, version = VERSION, prefs, seed = 0, viewport } = {}) {
     if (viewport) await page.setViewportSize(viewport);
+    const installedVersion = version || VERSION;
     const state = { stackGets: 0, files: [], removed: [], cleared: 0, items: [] };
     const makeItem = i => ({ id: (0x1000000000000000n + BigInt(state.items.length + i + 1)).toString(16).padStart(16, "0").slice(-16), name: "koppy-seed-" + i + ".png", bytes: 0, addedAt: Date.now() });
     for (let i = 0; i < seed; i++) { const it = makeItem(0); it.color = COLORS[i % 3]; it.bytes = png(240, 160, it.color).length; state.items.push(it); }
@@ -54,12 +56,14 @@ async function boot(page, { bridge = "up", token = true, published = "0.9.0", ve
     await page.route(UPDATE_URL, route => published ? route.fulfill({ status: 200, contentType: "text/plain", headers: CORS, body: "// ==UserScript==\n// @name Koppy\n// @version " + published + "\n// ==/UserScript==\n" }) : route.abort("failed"));
     await page.route("https://k36.test/page", route => route.fulfill({ status: 200, contentType: "text/html", body: `<!doctype html><html><body style="margin:20px;background:#202832"><img style="display:block;margin:0 0 8px" id="a" width="240" height="160" src="https://img.k36.test/a.png"><img style="display:block;margin:0 0 8px" id="b" width="240" height="160" src="https://img.k36.test/b.png"><img style="display:block" id="c" width="240" height="160" src="https://img.k36.test/c.png"></body></html>` }));
     await page.goto("https://k36.test/page");
-    await page.evaluate(({ token, version, tokenValue, prefs }) => {
+    await page.evaluate(({ token, version, tokenValue, prefs, installedVersion }) => {
         const values = new Map([["pv-prefs", JSON.stringify(prefs || {})]]);
         if (token) values.set("koppy.bridgeToken", tokenValue);
-        window.GM_getValue = (k, f) => values.has(k) ? values.get(k) : f; window.GM_setValue = (k, v) => values.set(k, v); window.GM_deleteValue = k => values.delete(k);
+        values.set("pv-prefs", JSON.stringify({ ...(prefs || {}), "floatBar.globalkeys.command": true }));
+        window.GM_getValue = (k, fallback) => values.has(k) ? values.get(k) : fallback; window.GM_setValue = (k, v) => { values.set(k, v); };
+        window.GM_deleteValue = k => values.delete(k);
         window.GM_addStyle = css => { const s = document.createElement("style"); s.textContent = css; document.head.appendChild(s); return s; };
-        window.GM_info = { script: { version }, scriptHandler: "Tampermonkey" }; window.GM_openInTab = (url, options) => { window.open(url, "_blank"); return null; }; window.GM_setClipboard = () => {};
+        window.GM_info = { script: { version: installedVersion }, scriptHandler: "Tampermonkey" }; window.GM_openInTab = (url, options) => { window.open(url, "_blank"); return null; }; window.GM_setClipboard = () => {};
         window.__cmds = []; window.GM_registerMenuCommand = (label, cb) => { window.__cmds.push({ label, cb }); return window.__cmds.length; };
         window.GM_notification = () => {}; window.GM_download = () => {};
         window.GM_xmlhttpRequest = o => {
@@ -69,9 +73,9 @@ async function boot(page, { bridge = "up", token = true, published = "0.9.0", ve
             }, () => o.onerror && o.onerror());
             return { abort() {} };
         };
-        window.GM = { getValue: async (k, f) => window.GM_getValue(k, f), setValue: async (k, v) => window.GM_setValue(k, v), deleteValue: async k => window.GM_deleteValue(k), addStyle: window.GM_addStyle, openInTab: window.GM_openInTab, setClipboard: window.GM_setClipboard, registerMenuCommand: window.GM_registerMenuCommand, xmlHttpRequest: window.GM_xmlhttpRequest };
+        window.GM = { getValue: async (k, f) => window.GM_getValue(k, f), setValue: async (k, v) => window.GM_setValue(k, v), deleteValue: async k => values.delete(k), addStyle: window.GM_addStyle, openInTab: window.GM_openInTab, setClipboard: window.GM_setClipboard, registerMenuCommand: window.GM_registerMenuCommand, xmlHttpRequest: window.GM_xmlhttpRequest };
         window.unsafeWindow = window;
-    }, { token, version, tokenValue: TOKEN, prefs });
+    }, { token, version, installedVersion, tokenValue: TOKEN, prefs });
     const err = await page.evaluate(src => { try { new Function(src).call(window); return null; } catch (e) { return String(e && e.stack || e); } }, built);
     expect(err).toBeNull();
     return state;
@@ -179,7 +183,7 @@ test("K36: no token", async ({ page }) => {
 });
 
 test("K42: newer published version gives one 'Yenile' action; update check is not install", async ({ page }) => {
-    await boot(page, { published: "0.9.1" });
+    await boot(page, { published: "0.10.4" });
     await openPanel(page);
     const line = deck(page).locator(".line");
     await expect(line.locator(".line-action")).toHaveText("Yenile");
@@ -226,13 +230,16 @@ test("K42: Cmd+K exposes four actions and supports keyboard navigation", async (
     await page.keyboard.press("Meta+K");
     await expect(d.locator(".palette")).toBeVisible();
     await expect(d.locator(".palette-input")).toBeFocused();
-    await page.keyboard.type("Koppy");
-    await expect(d.getByRole("option")).toHaveText(["Demeti temizle3 görsel", "Köprüyü test et", "Sürümü kontrol et0.9.0", "Çubuğu taşı"]);
+    await page.keyboard.type("ayar");
+    await expect(d.getByRole("option")).toHaveText(["Tüm ayarlar"]);
+    await page.locator(".palette-input").fill("");
+    await expect(d.getByRole("option")).toHaveCount(4);
+    await expect(d.getByRole("option")).toHaveText(["Demeti temizle3 görsel", "Köprüyü test et", "Sürümü kontrol et" + VERSION, "Çubuğu taşı"]);
     await expect(d.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await expect(d.getByRole("option").nth(2)).toHaveAttribute("aria-selected", "true");
-    if (browserName === "chromium") await shot(page, "4-cmdk-acik.png");
+    if (browserName === "chromium") await shot(page, "4-cmdk.png");
     await page.keyboard.press("Escape");
     await expect(d.locator(".palette")).toBeHidden();
     await expect(d.locator(".panel.open")).toBeVisible();
@@ -256,14 +263,14 @@ test("K42: Cmd+K exposes four actions and supports keyboard navigation", async (
     await expect(d.locator(".panel.open")).toHaveCount(0);
 });
 
-test("K42: all settings entry points are removed from the four-command list", async ({ page }) => {
+test("K42: settings remain searchable from the command palette", async ({ page }) => {
     await boot(page);
     await openPanel(page);
     const d = deck(page);
-    await expect(d.locator(".tab, .advanced-link, .full-settings, .card, .update, .chip.value, .pin")).toHaveCount(0);
     await page.keyboard.press("Meta+K");
-    await expect(d.getByRole("option")).toHaveText(["Demeti temizleboş", "Köprüyü test et", "Sürümü kontrol et0.9.0", "Çubuğu taşı"]);
-    await expect(d.getByRole("option").filter({ hasText: "ayar" })).toHaveCount(0);
+    await d.locator(".palette-input").fill("ayar");
+    await expect(d.getByRole("option")).toHaveText(["Tüm ayarlar"]);
+    await expect(d.getByRole("option").filter({ hasText: "ayar" })).toHaveCount(1);
     await page.keyboard.press("Escape");
 });
 

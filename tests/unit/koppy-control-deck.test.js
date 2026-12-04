@@ -133,6 +133,11 @@ test("status line (healthy) reads real last-copy time + installed version, no bu
     const t = setup({ getBridgeStatus: async () => ({ state: "connected", count: 0, items: [], text: "" }), getLastCopyAt: () => Date.now() - 2100, getLatestVersion: async () => "0.9.0" });
     await tick(); await tick(); await tick();
     const line = t.root.querySelector(".line");
+    assert.match(t.root.querySelector("style").textContent, /\.line \{[^}]*background: #1b1d21/);
+    assert.match(t.root.querySelector("style").textContent, /\.line-text \{[^}]*text-overflow: ellipsis; white-space: nowrap;/);
+    assert.match(t.root.querySelector("style").textContent, /\.status-dot \{ display: none; \}/);
+    assert.doesNotMatch(t.root.querySelector(".header").textContent, /Tüm komutlar/);
+
     assert.equal(line.tagName, "DIV");
     assert.equal(line.textContent, "Köprü Bağlı · 2 sn önce · 0.9.0");
     t.done();
@@ -180,7 +185,12 @@ test("Cmd+K opens the four specified commands; arrows/Enter/Esc work; focus retu
     assert.deepEqual(labels(), ["Demeti temizle", "Köprüyü test et", "Sürümü kontrol et", "Çubuğu taşı"]);
     assert.equal(input.getAttribute("role"), "combobox");
     assert.equal(t.root.querySelector('[role="listbox"]').getAttribute("aria-label"), "Komutlar");
+    assert.equal(t.root.querySelector(".palette-trigger").getAttribute("aria-label"), "Tüm komutlar ⌘K");
+    assert.deepEqual(Deck.matchCommands([{ id: "settings", label: "Tüm ayarlar", words: "ayar ayarlar", core: false }, { id: "clear", label: "Demeti temizle", core: true }], "ayar").map(item => item.id), ["settings"]);
     const selected = () => [...t.root.querySelectorAll('[role="option"]')].findIndex(n => n.getAttribute("aria-selected") === "true");
+    const settingsButton = t.root.querySelector(".palette-trigger");
+    assert.equal(settingsButton.parentElement.lastElementChild, settingsButton);
+    assert.doesNotMatch(settingsButton.parentElement.previousElementSibling.textContent, /Tüm komutlar/);
     key(t.dom, input, "ArrowDown");
     assert.equal(selected(), 1);
     assert.equal(input.getAttribute("aria-activedescendant"), "cmd-bridge");

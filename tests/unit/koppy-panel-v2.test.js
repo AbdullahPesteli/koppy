@@ -23,6 +23,7 @@ test("K36 previewEnabled / formatBytes / formatAgoShort", () => {
     assert.equal(Deck.formatBytes(2.4 * 1024 * 1024), "2,4 MB");
     assert.equal(Deck.formatBytes(0), "0 B");
     assert.equal(Deck.formatBytes(3000), "3 KB");
+    assert.equal(Deck.formatAgoShort(10000, 10000), "şimdi");
     assert.equal(Deck.formatAgoShort(10000, 12400), "2 sn");
     assert.equal(Deck.formatAgoShort(0, 1), "");
 });

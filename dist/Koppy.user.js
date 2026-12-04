@@ -36661,9 +36661,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         .empty strong { font: inherit; }
         .foot { display: none; }
         .link { padding: 2px 0; border: 0; background: transparent; color: ${ACCENT}; font-size: 12px; } .link:hover { text-decoration: underline; }
-        .line { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 6px; margin: 0; padding: 0 14px; border: 0; border-top: 1px solid #34363b; background: transparent; color: #92949a; font-size: 11px; text-align: left; font-variant-numeric: tabular-nums; }
-        .status-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: #57b881; }
-        .line.problem .status-dot, .line.update .status-dot { background: #d59d3d; }
+        .line { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 6px; margin: 0; padding: 0 14px; border: 0; border-top: 1px solid #34363b; background: #1b1d21; color: #92949a; font-size: 11px; text-align: left; font-variant-numeric: tabular-nums; }
+        .status-dot { display: none; }
         .line-text { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .line-action { flex: none; color: #c7c8cc; text-decoration: none; }
         button.line { cursor: pointer; } button.line:hover { background: #212327; }
         .switches { border-top: 1px solid #34363b; padding: 2px 14px 0; }
@@ -36671,7 +36670,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         .row-label { font-size: 15px; }
         .sw { position: relative; flex: none; width: 44px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: #42444a; transition: background 120ms ease; } .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 120ms ease; }
         .sw[aria-checked="true"] { background: #42444a; box-shadow: inset 0 0 0 1px ${ACCENT}; } .sw[aria-checked="true"]::after { transform: translateX(18px); }
-        .palette-trigger { display: flex; width: calc(100% - 28px); min-height: 46px; align-items: center; justify-content: center; gap: 6px; margin: 10px 14px 12px; border: 0; border-radius: 10px; background: #292b30; color: #ededf0; font-size: 14px; }
+        .palette-trigger { display: flex; width: 100%; min-height: 46px; align-items: center; justify-content: center; gap: 6px; margin: 10px 0 12px; border: 0; border-radius: 10px; background: #292b30; color: #ededf0; font-size: 14px; }
         .palette-trigger:hover { background: #303238; }
         button:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 2px; } .line:focus-visible { outline-offset: -2px; }
         @media (max-width: 600px) { .panel { right: 8px; left: 8px; top: auto; bottom: 8px; width: auto; } .panel.manual { right: auto; bottom: auto; } }
@@ -36977,7 +36976,8 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             const switches = create(doc, "section", "switches");
             switches.setAttribute("aria-label", "Davranış");
             const modifier = MODIFIERS.find(item => item.id === activeModifier(prefs)) || MODIFIERS[3];
-            switches.appendChild(switchRow("preview", "Önizleme " + modifier.label + " basılı", previewEnabled(prefs), () => {
+            const previewLabel = activeModifier(prefs) === "command" ? "⌘" : modifier.label;
+            switches.appendChild(switchRow("preview", "Önizleme " + previewLabel + " basılı", previewEnabled(prefs), () => {
                 const on = previewEnabled(prefs);
                 if (on) lastModifier = activeModifier(prefs);
                 const wanted = on ? null : (lastModifier || "command");
@@ -37018,6 +37018,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
         function commands() {
             const count = tiles().length;
             return [
+                { id: "settings", label: "Tüm ayarlar", hint: "", words: "ayar ayarlar tercihler", core: false, run: () => { if (typeof settings.openFullSettings === "function") settings.openFullSettings("control"); } },
                 { id: "clear", label: "Demeti temizle", hint: count ? count + " görsel" : "boş", words: "temizle sil bosalt", core: true, run: () => { if (count) clearAll(); setFlash(count ? "Demet temizlendi · pano aynen korundu" : "Demet zaten boş"); } },
                 { id: "bridge", label: "Köprüyü test et", hint: "", words: "baglanti kopru hud", core: true, run: () => {
                     setFlash("Köprü sınanıyor…");
@@ -37195,7 +37196,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             close.dataset.focusKey = "close";
             close.setAttribute("aria-label", "Canlı kontrolü kapat");
             close.addEventListener("click", hide);
-            header.append(title, trigger, close);
+            header.append(title, close);
 
             palette = create(doc, "div", "palette");
             palette.hidden = true;
@@ -37218,7 +37219,7 @@ let h=null;class g{constructor(e){h=h||function(){var e=[[[],[],[],[],[]],[[],[]
             palette.append(paletteInput, paletteList);
 
             body = create(doc, "div", "body");
-            panel.append(header, body, palette);
+            panel.append(header, body, palette, trigger);
             root.append(style, panel);
             doc.documentElement.appendChild(host);
             renderBody();

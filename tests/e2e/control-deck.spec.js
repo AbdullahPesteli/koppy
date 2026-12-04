@@ -13,7 +13,7 @@ test("surface v4: bundle-first strip, switches, status line and Cmd+K commands w
             floatBar: {
                 position: "top right", previewMaxSizeW: 0, previewMaxSizeH: 0,
                 showDelay: 100, hideDelay: 566, stayOut: false,
-                globalkeys: { ctrl: true, alt: false, shift: false, command: false, previewFollowMouse: true, closeAfterPreview: true },
+                globalkeys: { ctrl: false, alt: false, shift: false, command: true, previewFollowMouse: true, closeAfterPreview: true },
             },
         };
         const names = [
@@ -82,13 +82,13 @@ test("surface v4: bundle-first strip, switches, status line and Cmd+K commands w
     await expect(host.locator(".filmstrip")).toHaveCount(0);
     await expect(host.locator(".line-text")).toContainText("Köprü …");
     await expect(host.locator(".palette-trigger")).toHaveText("Tüm komutlar ⌘K");
-    await expect(host.locator(".row-label").first()).toHaveText("Önizleme ⌃ basılı");
+    await expect(host.locator(".row-label").first()).toHaveText("Önizleme ⌘ basılı");
     await host.locator('button[role="switch"]').first().click(); // preview off
     await expect.poll(() => page.evaluate(() => Object.values(window.__deckPrefs.floatBar.globalkeys).slice(0, 4).some(Boolean))).toBe(false);
     await expect(host.locator('button[role="switch"]').first()).toHaveAttribute("aria-checked", "false");
     await host.locator('button[role="switch"]').first().click(); // back on (restores the last key)
-    await expect.poll(() => page.evaluate(() => window.__deckPrefs.floatBar.globalkeys.ctrl)).toBe(true);
-    // Cmd+K command list opens over the panel and exposes exactly four keyboard commands.
+    await expect.poll(() => page.evaluate(() => window.__deckPrefs.floatBar.globalkeys.command)).toBe(true);
+    // The palette has five actions: four core controls plus the restored settings entry.
     await host.locator(".palette-trigger").click();
     await expect(host.locator(".palette")).toBeVisible();
     await expect(host.locator(".cmd")).toHaveCount(4);
