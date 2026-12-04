@@ -9,6 +9,8 @@ const distPath = process.env.KOPPY_DIST || path.resolve(__dirname, "../../dist/K
 const built = fs.readFileSync(distPath, "utf8");
 const UPDATE_URL = /^\/\/ @updateURL\s+(\S+)/m.exec(built)[1];
 const VERSION = /^\/\/ @version\s+(\S+)/m.exec(built)[1];
+// Test fixture: a version strictly newer than whatever this build is (was hardcoded 0.10.4).
+const NEWER_VERSION = VERSION.replace(/(\d+)$/, n => String(Number(n) + 1));
 const TOKEN = "k36-e2e-token";
 const BRIDGE = "http://127.0.0.1:47651";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, OPTIONS" };
@@ -183,7 +185,7 @@ test("K36: no token", async ({ page }) => {
 });
 
 test("K42: newer published version gives one 'Yenile' action; update check is not install", async ({ page }) => {
-    await boot(page, { published: "0.10.4" });
+    await boot(page, { published: NEWER_VERSION });
     await openPanel(page);
     const line = deck(page).locator(".line");
     await expect(line.locator(".line-action")).toHaveText("Yenile");
