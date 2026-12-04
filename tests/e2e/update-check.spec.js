@@ -5,7 +5,7 @@ const dist = fs.readFileSync(path.resolve(__dirname, '../../dist/Koppy.user.js')
 const updater = dist.slice(dist.indexOf('const koppyOpenUpdate ='), dist.indexOf('const koppyCopyDiagnostics ='));
 
 for (const release of ['0.8.2', '0.8.3', 'error']) {
-    test('update status: ' + release, async ({ page, context }) => {
+    test('update check command: ' + release, async ({ page }) => {
         await page.setContent('<body>Original page</body>');
         await page.addScriptTag({ path: path.resolve(__dirname, '../../src/koppy-control-deck.js') });
         await page.evaluate(({ release, updater }) => {
@@ -25,19 +25,15 @@ for (const release of ['0.8.2', '0.8.3', 'error']) {
                     openDownload: url => _GM_openInTab(url, {active:true})
                 }).show();`)();
         }, { release, updater });
-        const host = page.locator('koppy-control-deck');
-        await expect(host.locator('.line-text')).toContainText(release === 'error' ? 'güncelleme denetlenemedi' : release === '0.8.2' ? 'güncel' : 'kendiliğinden kurulacak');
-        if (release === '0.8.2') await expect(host.locator('.line-action')).toHaveCount(0);
-        if (release === '0.8.3') {
-            const popupPromise = page.waitForEvent('popup');
-            await host.locator('.line-action').click();
-            const popup = await popupPromise;
-            expect(await page.evaluate(() => window.__popupUrl)).toBe('https://raw.githubusercontent.com/AbdullahPesteli/koppy/release/dist/Koppy.user.js');
-        }
-        const state = await page.evaluate(() => ({ tabs: __tabs, requests: __requests }));
-        expect(state.tabs).toHaveLength(release === '0.8.3' ? 1 : 0);
+        const panel = page.locator('koppy-control-deck .panel');
+        await expect(panel).toBeVisible();
+        const line = panel.locator('.line');
+        await expect(line.locator('.line-action')).toHaveText(release === '0.8.3' || release === 'error' ? 'Yenile' : 'Yeniden bağlan');
+        await line.locator('.line-action').click();
+        await expect.poll(() => page.evaluate(() => window.__requests.length)).toBeGreaterThan(0);
+        if (release === 'error') await expect(line).toContainText('Sürüm denetlenemedi');
+        const state = await page.evaluate(() => ({ requests: __requests }));
         expect(state.requests[0].url).toBe('https://example.test/Koppy.meta.js');
         expect(state.requests[0]).toMatchObject({ method: 'GET', cache: false, timeout: 5000 });
-        expect(context.pages()).toHaveLength(release === '0.8.3' ? 2 : 1);
     });
 }

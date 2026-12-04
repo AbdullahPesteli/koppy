@@ -23,7 +23,9 @@ async function openDetails(page) {
     await page.evaluate(source => new Function(source).call(window), fs.readFileSync(path.resolve(__dirname, '../../dist/Koppy.user.js'), 'utf8'));
     await expect.poll(() => page.evaluate(() => typeof window.openDeck)).toBe('function');
     await page.evaluate(() => window.openDeck());
-    await page.locator('koppy-control-deck .kbd').click(); // K36: Tüm ayarlar via the Cmd+K list
+    await expect(page.locator('koppy-control-deck .panel.open')).toBeVisible();
+    await expect(page.locator('koppy-control-deck .empty')).toContainText('Henüz kopya yok');
+    await page.locator('koppy-control-deck .palette-trigger').click();
     await page.locator('koppy-control-deck .palette-input').fill('ayar');
     await page.locator('koppy-control-deck .palette-input').press('Enter');
     await expect.poll(() => page.frames().length).toBe(2);
@@ -45,7 +47,7 @@ test('details use a consistent toolbar heading and offer a return link', async (
     await expect(frame.locator('#pv-prefs_section_header_0')).toHaveText('Araç çubuğu');
     await frame.getByRole('button', { name: "Kontrol Merkezi’ne dön" }).click();
     await expect(page.locator('koppy-control-deck .panel.open')).toBeVisible();
-    await expect(page.locator('koppy-control-deck .summary')).toBeVisible();
+    await expect(page.locator('koppy-control-deck .empty')).toContainText('Henüz kopya yok');
 });
 
 for (const action of ['escape', 'cancel', 'save']) {

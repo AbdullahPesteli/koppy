@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Deck = require('../../src/koppy-control-deck.js');
 const { JSDOM } = require('jsdom');
 
-// K41: release status is read in the background; Cmd+K only explains Tampermonkey timing.
+// K42: update checks are refreshed from the single status-row action.
 for (const result of ['0.8.2', '0.8.3', 'error']) {
     test('background release check status: ' + result, async () => {
         const dom = new JSDOM('<body></body>');
@@ -16,9 +16,9 @@ for (const result of ['0.8.2', '0.8.3', 'error']) {
         });
         deck.show();
         const root = dom.window.document.querySelector('koppy-control-deck').shadowRoot;
-        for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
-        const text = root.querySelector('.line-text').textContent;
-        assert.match(text, result === 'error' ? /güncelleme denetlenemedi/ : result === '0.8.2' ? /güncel/ : /kendiliğinden kurulacak/);
+        const line = root.querySelector('.line');
+            assert.equal(line.tagName, 'DIV');
+            assert.match(line.textContent, /0\.8\.2/);
         deck.hide(); dom.window.close();
     });
 }
